@@ -42,6 +42,10 @@ the VC's distance/arrival block).
   Car-tested on an Audi Q5 (reported 2026-11-29): the arrows, the U-turn arrow and the roundabout
   circle displayed correctly. U+25CC DOTTED CIRCLE + space before time. The decorations are
   budgeted on **every** fragment.
+- **Current street while far** (optional, off by default) - with a distance in
+  `/mnt/app/carplay_rgd.current_road_m` (GEM, read at route start), `currentRoad` replaces the
+  signpost / next road while the maneuver is farther than that, doubled when the step is over 2 km.
+  A distance gap keeps the choice for the same maneuver; an empty `currentRoad` changes nothing.
 - **Never `""`** - with no text and no estimate, active RGI publishes `…` (U+2026); an empty string makes
   the VC show its native placeholder.
 - **Phase 1 returns by itself** - `RouteGuidance` arms a 20 s hold (`INFO_TIME_HOLD_MS`) after the

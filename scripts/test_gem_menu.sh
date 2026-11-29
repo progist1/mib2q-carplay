@@ -39,6 +39,16 @@ for sh in $shells; do
     mkdir -p "$T/sd"; echo h > "$T/src/carplay_hook.log"
     CP_GEM_DIR=$G CP_CARDS="$T/nocard $T/sd" CP_LOG_SRC=$T/src "$sh" "$R" logs > "$T/out" 2>&1; rc=$?
     [ $rc -eq 0 ] && [ -f "$T/sd/carplay_logs/001/tmp/carplay_hook.log" ] || { cat "$T/out"; fail "$sh" "logs not saved to card rc=$rc"; }
+    # current street while far: OFF -> 300 -> 500 -> 1000 -> 1500 -> OFF; junk starts over
+    mkdir -p "$T/app"; rm -f "$T/app/carplay_rgd.current_road_m"
+    for want in 300 500 1000 1500 off 300; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" current_road > "$T/out" 2>&1; rc=$?
+        got=off; [ -f "$T/app/carplay_rgd.current_road_m" ] && got=$(cat "$T/app/carplay_rgd.current_road_m")
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "current_road: want $want got $got rc=$rc"; }
+    done
+    echo junk > "$T/app/carplay_rgd.current_road_m"
+    CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" current_road > /dev/null 2>&1
+    [ "$(cat "$T/app/carplay_rgd.current_road_m")" = 300 ] || fail "$sh" "current_road: junk value"
     # status page: read-only, from fake /tmp and /mnt/app/root files
     mkdir -p "$T/st/tmp" "$T/st/root"
     printf 'state=decoding\nsource=carplay\ndecoder=hardware\nhw_off=none\nframes=42\n' > "$T/st/tmp/altscreen_render.status"

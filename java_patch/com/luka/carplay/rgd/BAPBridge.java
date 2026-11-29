@@ -59,6 +59,70 @@ public class BAPBridge {
         followWhenFar = !new java.io.File(NEXT_MANEUVER_MARKER).exists();
     }
 
+    /* GEM "Current street while far": the file holds a distance in meters. Farther from
+     * the maneuver than that (twice that on a long step, as for the arrow) the VC text
+     * shows the current street. Missing or invalid file = off: always the next road.
+     * Read at every route start. */
+    private static final String CURRENT_ROAD_FILE = "/mnt/app/carplay_rgd.current_road_m";
+    private int currentRoadBeyondM = readCurrentRoadDistance(CURRENT_ROAD_FILE);
+    /* The latched route text is the current street because the maneuver is far. */
+    private boolean positionFar = false;
+
+    static int readCurrentRoadDistance(String path) {
+        java.io.BufferedReader in = null;
+        try {
+            in = new java.io.BufferedReader(new java.io.FileReader(path));
+            String line = in.readLine();
+            int meters = line == null ? 0 : Integer.parseInt(line.trim());
+            return meters > 0 && meters <= 10000 ? meters : 0;
+        } catch (java.io.IOException e) {
+            return 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether the route text should show the current street. A distance gap keeps the latched choice for the same
+     * maneuver, so the line does not flip back and forth. A new maneuver whose distance has not arrived yet starts from
+     * its step length, so the text does not show the next road for a moment before the distance moves it back.
+     */
+    private boolean wantCurrentRoadText(RouteGuidance.State s) {
+        if (currentRoadBeyondM <= 0) return false;
+        int idx = ManeuverPresentation.currentSlot(s);
+        if (idx < 0 || normalizeRouteText(s.currentRoad).length() == 0) return false;
+        int type = idx < s.mType.length ? s.mType[idx] : -1;
+        int limit = isLongStep(s, idx, type) ? currentRoadBeyondM * 2 : currentRoadBeyondM;
+        if (s.distManeuverM <= 0) {
+            int version = s.mVer != null && idx < s.mVer.length ? s.mVer[idx] : -1;
+            if (positionManeuverIndex == idx
+                    && positionManeuverVersion == version
+                    && positionRouteGeneration == s.routeGeneration) {
+                return positionFar;
+            }
+            int stepM = s.mDistance != null && idx < s.mDistance.length ? s.mDistance[idx] : -1;
+            return s.distManeuverM < 0 && stepM > limit;
+        }
+        return s.distManeuverM > limit;
+    }
+
+    /**
+     * iOS step length (previous to this maneuver) above 2 km = highway; the maneuver type decides while the length is
+     * unknown.
+     */
+    private static boolean isLongStep(RouteGuidance.State s, int idx, int type) {
+        int rawStepM = (idx >= 0 && s.mDistance != null && idx < s.mDistance.length) ? s.mDistance[idx] : -1;
+        if (rawStepM > 0) return rawStepM > HIGHWAY_STEP_THRESHOLD_M;
+        return type >= 0 && ManeuverMapper.isHighwayManeuver(type);
+    }
+
     /*
      * Fixed maneuver thresholds (meters).
      * These are intentionally static (no speed/time conversion at runtime).
@@ -730,6 +794,7 @@ public class BAPBridge {
         try {
             bapSessionStarted = false;
             clearPositionScroll();
+            currentRoadBeyondM = readCurrentRoadDistance(CURRENT_ROAD_FILE);
             inApproachZone = false;
             latchedPositionText = "";
             routeTextPublished = false;
@@ -1089,16 +1154,7 @@ public class BAPBridge {
              * highways which the type-based check would miss.
              * Fallback: when step length unknown (route setup), fall back
              * to the maneuver-type heuristic. */
-            int rawStepM =
-                    (firstIdx >= 0 && s.mDistance != null && firstIdx < s.mDistance.length)
-                            ? s.mDistance[firstIdx]
-                            : -1;
-            boolean isHighway;
-            if (rawStepM > 0) {
-                isHighway = rawStepM > HIGHWAY_STEP_THRESHOLD_M;
-            } else {
-                isHighway = (type0 >= 0) && ManeuverMapper.isHighwayManeuver(type0);
-            }
+            boolean isHighway = isLongStep(s, firstIdx, type0);
             int prepareThreshold = isHighway ? HIGHWAY_PREPARE_THRESHOLD_M : CITY_PREPARE_THRESHOLD_M;
             int bargraphDenominatorM = getBargraphDenominatorM(s, firstIdx, prepareThreshold);
             updateActionBlinkContext(
@@ -1298,7 +1354,8 @@ public class BAPBridge {
                                 | RouteGuidance.State.DIRTY_TIME_REMAINING
                                 | RouteGuidance.State.DIRTY_ETA;
             }
-            if (!routeTextPublished || (dirty & routeTextDirty) != 0) {
+            /* Distance alone is not route text: republish only when it crosses the limit. */
+            if (!routeTextPublished || (dirty & routeTextDirty) != 0 || wantCurrentRoadText(s) != positionFar) {
                 updateLatchedRouteText(s);
                 publishRouteTextForMode();
             }
@@ -1456,6 +1513,8 @@ public class BAPBridge {
     private void updateLatchedRouteText(RouteGuidance.State s) {
         int idx = ManeuverPresentation.currentSlot(s);
         int version = idx >= 0 && s.mVer != null && idx < s.mVer.length ? s.mVer[idx] : -1;
+        boolean far = wantCurrentRoadText(s); // before the latched identity changes
+        positionFar = far;
         if (positionManeuverIndex != idx
                 || positionManeuverVersion != version
                 || positionRouteGeneration != s.routeGeneration) positionRestart = true;
@@ -1478,7 +1537,9 @@ public class BAPBridge {
 
         /* Preserve the full payload. Decorations are budgeted on EVERY fragment. */
         positionPrefix = positionSuffix = "";
-        if (signPost.length() > 0) {
+        if (far) {
+            latchedPositionText = normalizeRouteText(s.currentRoad);
+        } else if (signPost.length() > 0) {
             latchedPositionText = signPost;
             positionPrefix = ROUTE_SIGN_OPEN;
             positionSuffix = ROUTE_SIGN_CLOSE;
@@ -1532,6 +1593,7 @@ public class BAPBridge {
 
     private void clearPositionScroll() {
         positionScroll.clear();
+        positionFar = false;
         lastPositionSent = null;
         positionRestart = true;
         positionSendFailed = false;

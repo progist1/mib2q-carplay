@@ -29,6 +29,7 @@ altscreen_on|altscreen_on|Cluster video (AltScreen) ON
 altscreen_off|altscreen_off|Cluster video (AltScreen) OFF
 rgd_enable|rgd_enable|Route guidance ON
 rgd_disable|rgd_disable|Route guidance OFF
+current_road|current_road|Current street while far: OFF / 300 / 500 / 1000 / 1500 m
 grid|grid|Calibration grid ON / OFF (toggle)
 safearea|safearea|Apply SafeArea from SD (carplay_safearea*.conf)
 safearea_reset|safearea_reset|Reset SafeArea to built-in

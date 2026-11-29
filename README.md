@@ -366,6 +366,7 @@ Its buttons run byte-identical copies of the M.I.B. mods, stored on the unit in
 | Save logs to SD (+ verbose on) | collect all logs, then turn on verbose logging (logging mod) | yes: any writable card or USB stick |
 | Cluster video (AltScreen) ON / OFF | AltScreen advertisement on/off (next phone connect) | no |
 | Route guidance ON / OFF | turn route guidance on/off at runtime | no |
+| Current street while far: OFF / 300 / 500 / 1000 / 1500 m | VC route text shows the current street while the maneuver is farther than this (twice that on segments over 2 km), then the next street (default OFF; from the next route start) | no |
 | Calibration grid ON / OFF | toggle the calibration grid over the cluster video | no |
 | Apply SafeArea from SD | apply `carplay_safearea.conf` (wide VC map), `carplay_safearea_small.conf` (classic small map) and/or `carplay_safearea_sport.conf` (Sport skin small map) from the card root | yes |
 | Reset SafeArea to built-in | drop both custom SafeAreas | no |

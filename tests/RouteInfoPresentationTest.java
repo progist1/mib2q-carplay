@@ -200,6 +200,57 @@ public final class RouteInfoPresentationTest {
                     render(bridge, output, state, small, 0).position);
         }
 
+        // Current street while the maneuver is far (GEM setting, 500 m here).
+        set(BAPBridge.class, bridge, "currentRoadBeyondM", Integer.valueOf(500));
+        RouteGuidance.State far = route();
+        far.distManeuverM = 501;
+        far.mDistance[0] = 900;
+        equal(
+                "far: current street replaces the signpost",
+                "Current Road",
+                render(bridge, output, far, false, 0).position);
+        far.distManeuverM = -1;
+        equal("distance gap keeps the current street", "Current Road", render(bridge, output, far, false, 0).position);
+        far.distManeuverM = 500;
+        equal(
+                "at the limit: next instruction",
+                "\u2039Exit 12: Main Street\u203A",
+                render(bridge, output, far, false, 0).position);
+        far.distManeuverM = -1;
+        equal(
+                "distance gap keeps the next instruction",
+                "\u2039Exit 12: Main Street\u203A",
+                render(bridge, output, far, false, 0).position);
+        far.mDistance[0] = 5000;
+        far.distManeuverM = 1000;
+        equal(
+                "long segment doubles the limit",
+                "\u2039Exit 12: Main Street\u203A",
+                render(bridge, output, far, false, 0).position);
+        far.distManeuverM = 1001;
+        equal("long segment beyond the doubled limit", "Current Road", render(bridge, output, far, false, 0).position);
+        far.currentRoad = " ";
+        equal(
+                "no current street: next instruction",
+                "\u2039Exit 12: Main Street\u203A",
+                render(bridge, output, far, false, 0).position);
+        // A new maneuver whose distance has not arrived yet starts from its step length.
+        set(BAPBridge.class, bridge, "currentRoadBeyondM", Integer.valueOf(500));
+        RouteGuidance.State fresh = route();
+        fresh.distManeuverM = -1;
+        int[][] steps = {{7, 900, 1}, {8, 300, 0}, {9, -1, 0}, {10, 5000, 1}, {11, 1200, 1}};
+        for (int i = 0; i < steps.length; i++) {
+            fresh.mVer[0] = steps[i][0];
+            fresh.mDistance[0] = steps[i][1];
+            equal(
+                    "new maneuver, distance unknown, step " + steps[i][1] + " m",
+                    steps[i][2] == 1 ? "Current Road" : "\u2039Exit 12: Main Street\u203A",
+                    render(bridge, output, fresh, false, 0).position);
+        }
+        set(BAPBridge.class, bridge, "currentRoadBeyondM", Integer.valueOf(0));
+        far.currentRoad = "Current Road";
+        equal("setting off", "\u2039Exit 12: Main Street\u203A", render(bridge, output, far, false, 0).position);
+
         RouteGuidance.State state = route();
         set(BAPBridge.class, bridge, "lastEtaSeconds", Long.valueOf(System.currentTimeMillis() / 1000L + 2220));
         equal("small dotted-circle time", "\u25CC 37 min", render(bridge, output, state, true, 1).position);

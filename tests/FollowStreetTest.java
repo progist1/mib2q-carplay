@@ -16,7 +16,8 @@ import java.lang.reflect.Field;
  */
 public final class FollowStreetTest {
     public static final class HUD extends AppConnectorNavi {
-        int main = -1, state = -1, descriptors;
+        int main = -1, state = -1, descriptors, texts;
+        String position;
 
         HUD() {
             super(null);
@@ -37,7 +38,10 @@ public final class FollowStreetTest {
 
         public void updateLaneGuidance(boolean a, CombiBAPNaviLaneGuidanceData[] b) {}
 
-        public void updateCurrentPositionInfo(String a) {}
+        public void updateCurrentPositionInfo(String a) {
+            position = a;
+            texts++;
+        }
 
         public void updateTurnToInfo(String a, String b) {}
     }
@@ -123,6 +127,25 @@ public final class FollowStreetTest {
         set(bridge, "followWhenFar", Boolean.TRUE);
         move(bridge, s, 5000, icon);
         check(hud.main == ManeuverMapper.FOLLOW_STREET, "follow-road preview not restored");
+
+        // Current street while far: a distance-only delta rewrites the route text, and only
+        // when it crosses the limit.
+        set(bridge, "currentRoadBeyondM", Integer.valueOf(500));
+        RouteGuidance.State street = route(ManeuverMapper.MT_LEFT_TURN, 900);
+        street.currentRoad = "Here St";
+        street.mAfterRoad[0] = "Next St";
+        move(bridge, street, 800, icon);
+        check("Here St".equals(hud.position), "far: current street not shown: " + hud.position);
+        int texts = hud.texts;
+        move(bridge, street, 600, dist);
+        check(hud.texts == texts, "distance-only delta beyond the limit rewrote the text");
+        move(bridge, street, 500, dist);
+        check("\u2190 Next St".equals(hud.position), "crossing the limit kept: " + hud.position);
+        texts = hud.texts;
+        move(bridge, street, 300, dist);
+        check(hud.texts == texts, "distance-only delta inside the limit rewrote the text");
+        move(bridge, street, 700, dist);
+        check("Here St".equals(hud.position), "leaving the limit kept: " + hud.position);
         System.out.println(
                 "FollowStreetTest: follow road beyond prepare (city/highway), turn inside, arrival kept PASS");
     }

@@ -59,6 +59,13 @@ tests but have not been driven yet.
 
 ## Changed
 
+- **Optional current street in the route text while the maneuver is far.** *Car test pending.* New
+  GEM button **Current street while far: OFF / 300 / 500 / 1000 / 1500 m** (default OFF, applies
+  from the next route start; no MMI entry). Farther from the maneuver than the chosen distance,
+  or twice that when the segment to it is longer than 2 km, the Virtual Cockpit text shows the
+  current street instead of the exit information or next street. It needs the navigation app to
+  send the current street; without it the text is as before. The value is stored in
+  `/mnt/app/carplay_rgd.current_road_m`. The new button needs the GEM menu reinstalled.
 - **CarPlay route text: a turn arrow instead of the circle before the next road.** The Virtual
   Cockpit text line showed a filled circle before the next road's name. It now shows the
   maneuver's direction (U+2190 to U+2199; U-turns use the down arrow, as the VC font table has no

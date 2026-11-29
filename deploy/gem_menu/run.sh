@@ -259,6 +259,32 @@ case $ACT in
             echo "DONE. Verbose logging ON, also after a reboot. Press again to turn it off."
         fi
         ;;
+    current_road)
+        # VC route text: farther from the maneuver than this (twice that on a segment over
+        # 2 km), show the current street instead of the next one. 1500 matches the point
+        # where the big arrow appears. Read at every route start.
+        D=${CP_APP:-/mnt/app}
+        F=$D/carplay_rgd.current_road_m
+        cur=
+        [ -f "$F" ] && cur=$(cat "$F" 2>/dev/null)
+        case $cur in
+            300) new=500 ;;
+            500) new=1000 ;;
+            1000) new=1500 ;;
+            1500) new= ;;
+            *) new=300 ;;
+        esac
+        mount -uw /mnt/app 2>/dev/null
+        if [ -n "$new" ]; then
+            echo "$new" > "$F" || { echo "FAILED: cannot write $F"; exit 1; }
+            sync
+            echo "DONE. Current street while the maneuver is farther than $new m (twice that on long segments)."
+        else
+            rm -f "$F"; sync
+            echo "DONE. Current street while far OFF (default): the next street is shown."
+        fi
+        echo "Applies from the next route start."
+        ;;
     siri_short)
         # Opt-in: with CarPlay connected, a short press of the steering-wheel voice key opens
         # Siri instead of the car's own voice control (the long press always opens Siri).
@@ -374,7 +400,7 @@ case $ACT in
         echo "DONE. CarPlay-RGI menu removed; it disappears after the next reboot."
         ;;
     *)
-        echo "usage: run.sh install|uninstall|logs|lsd|verbose|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|aa_cluster_on|aa_cluster_off|aa_daynight|aa_refocus|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|omxprobe|remove_menu"
+        echo "usage: run.sh install|uninstall|logs|lsd|verbose|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|current_road|aa_cluster_on|aa_cluster_off|aa_daynight|aa_refocus|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|omxprobe|remove_menu"
         exit 2
         ;;
 esac
