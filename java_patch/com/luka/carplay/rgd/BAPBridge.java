@@ -2465,6 +2465,9 @@ public class BAPBridge {
         boolean pendingSpace = false;
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
+            /* U+00AD SOFT HYPHEN is a line-break hint with no glyph of its own; the VC draws
+             * it as a visible mark (Google Maps puts it inside "Head\u00ading ..."). */
+            if (c == 0x00AD) continue;
             if (c < 0x20 || Character.isWhitespace(c)) {
                 pendingSpace = out.length() > 0;
             } else {

@@ -131,6 +131,10 @@ public final class RouteInfoPresentationTest {
                     wide.startsWith("\u25CF ") && wide.length() > 3 && wide.length() < 20);
             state.mAfterRoad[0] = " \t";
             equal("maneuver name fallback", "\u25CF Maneuver name", render(bridge, output, state, small, 0).position);
+            state.mAfterRoad[0] = "Head\u00ading west";
+            String hyphenated = render(bridge, output, state, small, 0).position;
+            check("soft hyphen is not drawn", hyphenated.indexOf('\u00AD') < 0 && hyphenated.endsWith(" Heading west"));
+            state.mAfterRoad[0] = " \t";
             state.mName[0] = null;
             equal("current road fallback", "Current Road", render(bridge, output, state, small, 0).position);
             state.currentRoad = null;
