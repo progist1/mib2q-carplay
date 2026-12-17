@@ -54,6 +54,9 @@ aa_audio_probe|aa_audio_probe|Android Auto audio probe ON / OFF (next connect, d
 touchpad_dpad_on|touchpad_dpad_on|Touchpad as D-pad ON (CarPlay, default)
 touchpad_dpad_off|touchpad_dpad_off|Touchpad as D-pad OFF (stock touchpad)
 siri_short|siri_short|Siri on short voice-key press ON / OFF (toggle, CarPlay, default OFF)
+touch_cursor|touch_cursor|Touchpad cursor ON / OFF (toggle, CarPlay, test)
+touch_cursor_speed|touch_cursor_speed|Touchpad cursor speed: normal / fast / very slow / slow
+touch_cursor_trail|touch_cursor_trail|Touchpad cursor light: forward / trail (toggle, test)
 omxprobe|omxprobe|HW decoder probe (OMX, logs only)
 lsd|lsd|Copy stock lsd.jxe to SD
 aa_extract|aa_extract|Copy SI, Android Auto and CarPlay files to SD + remove stuck Android Auto phone

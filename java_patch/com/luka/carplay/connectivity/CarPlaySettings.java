@@ -30,7 +30,10 @@ public final class CarPlaySettings {
      * (CMD_SPATIAL / CMD_UPMIX), and only processes audio on an external amplifier. */
     public static final int SPATIAL = 26, UPMIX = 27;
     public static final int ALWAYS_DARK = 28;
-    public static final int COUNT = 29;
+    /* Touchpad cursor (GEM "Touchpad cursor ON / OFF" and "Touchpad cursor speed"): the same
+     * files as TouchCursorSettings; speed 0 very slow .. 3 fast, 2 (no file) normal. */
+    public static final int TOUCH_CURSOR = 29, CURSOR_SPEED = 30;
+    public static final int COUNT = 31;
     /* UpMix levels, the hook's SPA_UPMIX_LEVEL_*. */
     public static final int UPMIX_OFF = 0, UPMIX_NORMAL = 1, UPMIX_INTENSE = 2;
     /* Frame rates offered: 30 (default, no file) or 60, the two Android Auto knows; the CarPlay
@@ -68,10 +71,12 @@ public final class CarPlaySettings {
         "root/carplay_key_radio",
         "root/carplay_spatial.off",
         "root/carplay_upmix",
-        "root/carplay_always_dark"
+        "root/carplay_always_dark",
+        "carplay_touch_cursor",
+        "carplay_touch_cursor_speed"
     };
     private static final int[] DEFAULTS = {
-        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_INTENSE, 0
+        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_INTENSE, 0, 0, 2
     };
     private static final String[] LAYOUTS = {"", "left", "top", "right"};
     private final File root, temporary;
@@ -92,6 +97,7 @@ public final class CarPlaySettings {
     public static int choices(int key) {
         if (key >= MENU && key <= RADIO) return 6;
         if (key == PREVIEW || key == PREVIEW_TIMING || key == UPMIX) return 3;
+        if (key == CURSOR_SPEED) return 4;
         return key == LAYOUT ? 4 : key == FPS ? FPS_VALUES.length : (key == SPEED || key == COMPASS ? 3 : 2);
     }
 
@@ -122,7 +128,8 @@ public final class CarPlaySettings {
     }
 
     private static boolean onMarker(int key) {
-        return key == ALWAYS_DARK || key == AA_DAYNIGHT || key == PAUSE_HIDDEN || key == WIFI_INTERNET;
+        return key == ALWAYS_DARK || key == AA_DAYNIGHT || key == PAUSE_HIDDEN || key == WIFI_INTERNET
+                || key == TOUCH_CURSOR;
     }
 
     /** Settings that change the CarPlay cluster URL (the hook re-sends showUI for them). */
@@ -161,6 +168,12 @@ public final class CarPlaySettings {
             } catch (NumberFormatException ignored) {
             }
             return DEFAULTS[key];
+        }
+        if (key == CURSOR_SPEED) {
+            String text = read(f);
+            if (text != null && text.length() == 1 && text.charAt(0) >= '0' && text.charAt(0) <= '3')
+                return text.charAt(0) - '0';
+            return DEFAULTS[CURSOR_SPEED]; /* TouchCursorSettings falls back the same way */
         }
         if (offMarker(key)) {
             return f.exists() || (key == GUIDANCE && new File(temporary, "carplay_rgd.disabled").exists()) ? 0 : 1;
@@ -201,6 +214,11 @@ public final class CarPlaySettings {
         if (key == FPS) {
             if (value == DEFAULTS[FPS]) remove(f);
             else write(f, FPS_VALUES[value] + "\n");
+            return;
+        }
+        if (key == CURSOR_SPEED) {
+            if (value == DEFAULTS[CURSOR_SPEED]) remove(f);
+            else write(f, value + "\n");
             return;
         }
         if (value != DEFAULTS[key]) {

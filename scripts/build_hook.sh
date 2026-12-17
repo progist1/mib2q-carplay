@@ -48,10 +48,12 @@ HOOK_AUDIO="${HOOK_AUDIO:-1}"
 [[ "$HOOK_AUDIO" == "0" || "$HOOK_AUDIO" == "1" ]] || { echo "Invalid HOOK_AUDIO (0|1)"; exit 1; }
 # The one definition of the APAC decoder and upmix DSP compiler flags.
 . "$SCRIPT_DIR/apac_flags.sh"
-CFLAGS_EXTRA="-D__QNX__ -DHOOK_WIRELESS=$HOOK_WIRELESS -DHOOK_AUDIO=$HOOK_AUDIO"
+CFLAGS_EXTRA="-D__QNX__ -DHOOK_WIRELESS=$HOOK_WIRELESS -DHOOK_AUDIO=$HOOK_AUDIO -DHOOK_CURSOR_OVERLAY=1 -I/src/toolchain/qnx65-abi/include"
 # CARPLAY_WIRELESS_ALT: the wireless module admits stream 111 (cluster) and derives its key;
 # libaltscreen111_mhi2q.so takes it through hook/wireless/altscreen_bridge.c.
 [ "$HOOK_WIRELESS" = 1 ] && CFLAGS_EXTRA="$CFLAGS_EXTRA -DCARPLAY_WIRELESS_ALT=1"
+# Touch cursor pinch (hook/touch_cursor/pinch.c) needs the AirPlay seams, so wireless builds only.
+[ "$HOOK_WIRELESS" = 1 ] && CFLAGS_EXTRA="$CFLAGS_EXTRA -DHOOK_TOUCH_CURSOR=1"
 [ "$LOG_RGD_PACKET_RAW" == "1" ] && CFLAGS_EXTRA="$CFLAGS_EXTRA -DRGD_TRACE_RAW_FULL=1" && echo "RGD raw packet logging ENABLED"
 
 if ! docker image inspect "$IMG" >/dev/null 2>&1; then
@@ -152,7 +154,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --platform=linux/amd64 -v "$DOCKER_SRC":/src 
         framework/iap2_protocol.c framework/hook_framework.c \
         routeguidance/rgd_tlv.c routeguidance/rgd_hook.c coverart/jpeg_safety.c coverart/coverart_stream.c coverart/coverart_hook.c applinks/applinks_hook.c \
         altzoom/altzoom_hook.c telephony/tel_hook.c vehicle/vehicle_hook.c vehicle/nav_pos.c mapsprofile/maps_profile.c media/media_nav_hook.c \
-        main.c"
+        touch_cursor/cursor_overlay.c main.c"
   if [ "$HOOK_AUDIO" = 1 ] || [ "$HOOK_WIRELESS" = 1 ]; then
       SRCS="$SRCS framework/airplay_seams.c audio/aac_bridge.c"
   fi
@@ -168,7 +170,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --platform=linux/amd64 -v "$DOCKER_SRC":/src 
             wireless/monocypher/monocypher.c wireless/monocypher/monocypher-ed25519.c \
             wireless/dio_bridge_capture.c wireless/dio_bridge_control.c wireless/dio_bridge_property.c \
             wireless/dio_bridge_si_transport.c wireless/dio_bridge_now_playing.c wireless/dio_bridge_si_state.c \
-            wireless/dio_bridge_si_location.c wireless/altscreen_bridge.c"
+            wireless/dio_bridge_si_location.c wireless/altscreen_bridge.c touch_cursor/pinch.c"
       INCLUDES="$INCLUDES -I/src/build/wireless-codecs/opus-qnx/include"
       WIRELESS_LIBS="/src/build/wireless-codecs/opus-qnx/libopus.a"
   fi

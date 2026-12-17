@@ -84,7 +84,9 @@ public final class CarPlaySettingsUi {
         "key_radio",
         "spatial",
         "upmix",
-        "always_dark"
+        "always_dark",
+        "touch_cursor",
+        "cursor_speed"
     };
     /* text offsets: title=0, label/hint pairs=1..30 (keys 0..14), choice labels=31..43, then
      * the label/hint pairs of later keys; labelOffset() finds a key's label by name. */
@@ -187,7 +189,16 @@ public final class CarPlaySettingsUi {
         "upmix_intense",
         "audio_unavailable",
         "always_dark",
-        "always_dark.hint"
+        "always_dark.hint",
+        /* Touchpad cursor rows, then the four cursor speeds (101..104). */
+        "touch_cursor",
+        "touch_cursor.hint",
+        "cursor_speed",
+        "cursor_speed.hint",
+        "very_slow",
+        "slow",
+        "normal",
+        "fast"
     };
     private static final int[][] CHOICES = {
         null,
@@ -218,7 +229,9 @@ public final class CarPlaySettingsUi {
         {39, 69, 70, 71, 72, 73},
         null,
         {39, 92, 93},
-        null
+        null,
+        null,
+        {101, 102, 103, 104}
     };
     private static final Object pendingLock = new Object();
     private static final int[] pending = new int[CarPlaySettings.COUNT];
