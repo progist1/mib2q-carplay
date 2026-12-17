@@ -220,6 +220,12 @@ public final class RouteInfoPresentationTest {
                 "next click restores quoted navigation",
                 "\u2039Exit 12: Main Street\u203A",
                 render(bridge, output, state, false, 0).position);
+        RouteGuidance.State noRoad = new RouteGuidance.State();
+        equal("no road small falls back to ETA", "\u25CC 37 min", render(bridge, output, noRoad, true, 0).position);
+        String noRoadFull = render(bridge, output, noRoad, false, 0).position;
+        check(
+                "no road full falls back to ETA",
+                noRoadFull.startsWith("\u25CC ") && noRoadFull.endsWith(" | 37 min"));
         set(BAPBridge.class, bridge, "lastEtaSeconds", Long.valueOf(-1));
         set(BAPBridge.class, bridge, "lastTimeRemainingSeconds", Long.valueOf(3900));
         set(
