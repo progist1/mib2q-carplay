@@ -136,6 +136,12 @@ public final class RouteInfoPresentationTest {
             state.currentRoad = null;
             equal("pending, not empty or fake arrow", "\u2026", render(bridge, output, state, small, 0).position);
             equal("unknown ETA and road", "\u2026", render(bridge, output, state, small, 1).position);
+            state.distRemainingValid = true;
+            state.distRemainingMeters = 12300;
+            state.timeRemainingValid = true;
+            state.timeRemainingSec = 900;
+            String etaFallback = render(bridge, output, state, small, 0).position;
+            check("no road falls back to ETA summary", !"\u2026".equals(etaFallback) && etaFallback.length() > 0);
             state = route();
             state.maneuverOrder = new int[0];
             equal(

@@ -1568,7 +1568,13 @@ public class BAPBridge {
             text = latchedPositionText;
             before = positionPrefix;
             after = positionSuffix;
-        } else if (text.startsWith(ROUTE_TIME_PREFIX)) {
+        }
+        if (text.length() == 0 && infoPhase == 0) {
+            text = smallScreen ? buildShortSummary() : buildTripSummary();
+            before = "";
+            after = "";
+        }
+        if (text.startsWith(ROUTE_TIME_PREFIX)) {
             before = ROUTE_TIME_PREFIX;
             text = text.substring(before.length());
         }
