@@ -42,6 +42,14 @@ for sh in $shells; do
     [ $rc -eq 0 ] && [ -f "$T/sd/carplay_logs/001/tmp/carplay_hook.log" ] || { cat "$T/out"; fail "$sh" "logs not saved to card rc=$rc"; }
     cmp -s "$T/src/aa_cluster_hook.log" "$T/sd/carplay_logs/001/tmp/aa_cluster_hook.log" \
         || fail "$sh" "Android Auto audio probe log missing from SD"
+    mkdir -p "$T/app"
+    # try to fix map centering: toggle on, off, on
+    rm -f "$T/app/carplay_map_recenter"
+    for want in on off on; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" map_recenter > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_map_recenter" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "map_recenter: want $want got $got rc=$rc"; }
+    done
     # status page: read-only, from fake /tmp and /mnt/app/root files
     rm -rf "$T/st"
     mkdir -p "$T/st/tmp" "$T/st/root"
