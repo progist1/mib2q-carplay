@@ -151,7 +151,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --platform=linux/amd64 -v "$DOCKER_SRC":/src 
   SRCS="framework/logging.c framework/state_trace.c framework/signal_guard.c framework/bus.c \
         framework/iap2_protocol.c framework/hook_framework.c \
         routeguidance/rgd_tlv.c routeguidance/rgd_hook.c coverart/jpeg_safety.c coverart/coverart_stream.c coverart/coverart_hook.c applinks/applinks_hook.c \
-        altzoom/altzoom_hook.c telephony/tel_hook.c vehicle/vehicle_hook.c mapsprofile/maps_profile.c media/media_nav_hook.c \
+        altzoom/altzoom_hook.c telephony/tel_hook.c vehicle/vehicle_hook.c vehicle/nav_pos.c mapsprofile/maps_profile.c media/media_nav_hook.c \
         main.c"
   if [ "$HOOK_AUDIO" = 1 ] || [ "$HOOK_WIRELESS" = 1 ]; then
       SRCS="$SRCS framework/airplay_seams.c audio/aac_bridge.c"

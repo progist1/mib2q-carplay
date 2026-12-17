@@ -148,6 +148,16 @@
                                         /* map by long press). The AltScreen   */
                                         /* hook pauses stream 111 (stopUI)     */
                                         /* only with its opt-in marker.        */
+#define CMD_NAV_POS        0x0120  /* binary, Java->hook, little-endian:  */
+                                        /* [u8 ver=1][u8 flags b0 valid b1 cal */
+                                        /* b2 map b3 dig][u8 state][u8 sats]   */
+                                        /* [i32 lat_ticks][i32 lon_ticks]      */
+                                        /* [i32 height_m][u16 heading_deg]     */
+                                        /* [u16 speed_raw][u16 hdop_x100]      */
+                                        /* [u16 reliability][u32 java_ms] =    */
+                                        /* 28 bytes. Stock DSINavigation       */
+                                        /* PosPosition for NMEA diagnostics    */
+                                        /* and opt-in GNSS override.           */
 /* NOTE: dispatchable inbound types must be < MAX_TYPES in bus.c (grown to      */
 /* cover this 0x11x block).                                                     */
 

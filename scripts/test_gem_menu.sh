@@ -89,6 +89,13 @@ for sh in $shells; do
         || { cat "$T/out"; fail "$sh" "status page default map rc=$rc"; }
     # 1.6: the 1.5 turn-card switch is gone (always on with route guidance, issue #56)
     [ ! -e "$G/scripts/carplay/aa_turncard.sh" ] || fail "$sh" "aa_turncard button still in the menu"
+    mkdir -p "$T/app"
+    rm -f "$T/app/carplay_nav_gnss"
+    for want in on off; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" nav_gnss > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_nav_gnss" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "nav_gnss: want $want got $got rc=$rc"; }
+    done
     CP_GEM_DIR=$G "$sh" "$R" remove_menu > /dev/null 2>&1; rc=$?
     set -e
     [ $rc -eq 0 ] && [ ! -e "$G/mib2q-carplay.esd" ] && [ ! -d "$G/scripts/carplay" ] || fail "$sh" "remove_menu rc=$rc"

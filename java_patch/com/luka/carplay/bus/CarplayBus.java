@@ -34,7 +34,7 @@ public final class CarplayBus {
     public static final int MAGIC = 0x43504842; /* "CPHB" */
     public static final int HEADER_SIZE = 16;
     public static final int MAX_PAYLOAD = 128 * 1024;
-    public static final int MAX_TYPES = 0x0120;
+    public static final int MAX_TYPES = 0x0128;
 
     /* flags */
     public static final int FLAG_STICKY = 0x01;
@@ -119,6 +119,8 @@ public final class CarplayBus {
     public static final int CMD_UPMIX = 0x011B; /* [u8 level] 0=off 1=normal 2=intense */
     public static final int CMD_AUDIO_CFG = 0x011E; /* [u8 height_20][u8 height_51] */
     public static final int CMD_APPLINKS_REFRESH = 0x011F;
+    public static final int CMD_NAV_POS =
+            0x0120; /* LE 28 bytes: stock DSINavigation PosPosition for NMEA diag / opt-in GNSS override */
     /* Last payload of every sendStickyBinary() type, re-sent to each newly connected hook. */
     private final byte[][] stickyOutbound = new byte[MAX_TYPES][];
     private volatile int connectionGeneration;

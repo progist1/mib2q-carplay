@@ -281,6 +281,21 @@ case $ACT in
             echo "DONE. Verbose logging ON, also after a reboot. Press again to turn it off."
         fi
         ;;
+    nav_gnss)
+        # Opt-in GNSS override: rewrite wireless CarPlay NMEA GGA/RMC with stock
+        # DSINavigation PosPosition to resist GPS spoofing. Checked every 2 s live.
+        M=${CP_APP:-/mnt/app}/carplay_nav_gnss
+        mount -uw /mnt/app 2>/dev/null
+        if [ -e "$M" ]; then
+            remove_marker "$M"; sync
+            echo "DONE. Audi nav GPS override OFF (default: stock GNSS)."
+        else
+            : > "$M" || { echo "FAILED: cannot create $M"; exit 1; }
+            sync
+            echo "DONE. Audi nav GPS override ON (test). Press again to turn it off."
+        fi
+        echo "Applies within 2 s (no reboot needed)."
+        ;;
     siri_short)
         # Opt-in: with CarPlay connected, a short press of the steering-wheel voice key opens
         # Siri instead of the car's own voice control (the long press always opens Siri).
@@ -410,7 +425,7 @@ case $ACT in
         echo "DONE. CarPlay-RGI menu removed; it disappears after the next reboot."
         ;;
     *)
-        echo "usage: run.sh install|uninstall|logs|lsd|aa_extract|verbose|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|rgd_per_route|aa_cluster_on|aa_cluster_off|aa_daynight|aa_refocus|aa_audio_probe|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|omxprobe|remove_menu"
+        echo "usage: run.sh install|uninstall|logs|lsd|aa_extract|verbose|nav_gnss|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|rgd_per_route|aa_cluster_on|aa_cluster_off|aa_daynight|aa_refocus|aa_audio_probe|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|omxprobe|remove_menu"
         exit 2
         ;;
 esac

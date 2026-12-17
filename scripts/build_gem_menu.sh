@@ -24,6 +24,7 @@ BUTTONS="
 install|install|Install / update CarPlay (release on SD)
 logs|logs|Save logs to SD (+ verbose on)
 verbose|verbose|Verbose logging ON / OFF (toggle, survives reboot, default OFF)
+nav_gnss|nav_gnss|Use Audi nav GPS for CarPlay ON / OFF (toggle, test)
 status|status|Cluster video status (decoder, stream, options)
 altscreen_on|altscreen_on|Cluster video (AltScreen) ON
 altscreen_off|altscreen_off|Cluster video (AltScreen) OFF

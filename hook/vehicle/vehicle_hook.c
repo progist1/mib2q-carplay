@@ -18,6 +18,9 @@
  * Copyright (c) 2026 LuKa (@LuKa_dev)
  */
 #include "vehicle_hook.h"
+#ifndef VEHICLE_HOOK_TESTING
+#include "nav_pos.h"
+#endif
 
 #include <pthread.h>
 #include <stdio.h>
@@ -348,6 +351,9 @@ static void veh_on_cmd(uint16_t type, uint8_t flags, const uint8_t* p, uint32_t 
     sn = status_due_locked(now, status, sizeof(status), &prev);
     pn = pascd_feed_locked(now, &c, sentence, sizeof(sentence));
     pthread_mutex_unlock(&veh_lock);
+#ifndef VEHICLE_HOOK_TESTING
+    if (c.valid & VEH_VALID_SPEED) nav_pos_note_can_speed(c.speed_cms, (uint32_t)now);
+#endif
     send_status(status, sn, &prev);
     send_pascd(sentence, pn);
 }
@@ -413,6 +419,22 @@ static bool veh_on_message(hook_context_t* ctx, const iap2_frame_t* f) {
             LOG_WARN(LOG_MODULE, "stock already sends PASCD; the hook's sentences stay off");
         }
         pthread_mutex_unlock(&veh_lock);
+#ifndef VEHICLE_HOOK_TESTING
+        if (log_verbose()) {
+            iap2_tlv_t t;
+            size_t off = 0;
+            while (f->payload && off < f->payload_len && iap2_parse_tlv(f->payload + off, f->payload_len - off, &t)) {
+                if (t.id == 0 && t.value_len >= 10 && t.value[0] == '$') {
+                    size_t slen = t.value_len;
+                    while (slen > 0 && (t.value[slen - 1] == '\0' || t.value[slen - 1] == '\r' ||
+                                        t.value[slen - 1] == '\n'))
+                        --slen;
+                    nav_pos_observe_nmea((const char*)t.value, slen);
+                }
+                off += t.len;
+            }
+        }
+#endif
     }
     return false;                                   /* stock keeps every message */
 }
@@ -512,11 +534,17 @@ static void veh_init(void) {
     veh_speed_on = veh_env_on("IAP2_VEHICLE_SPEED", false);
     veh_engine = veh_env_engine();
     bus_on(CMD_VEHICLE, veh_on_cmd, NULL);
+#ifndef VEHICLE_HOOK_TESTING
+    nav_pos_init();
+#endif
     LOG_WARN(LOG_MODULE, "vehicle data: status=%d engine=%u speed=%d", veh_status_on, (unsigned)veh_engine,
              veh_speed_on);
 }
 
 static void veh_shutdown(void) {
+#ifndef VEHICLE_HOOK_TESTING
+    nav_pos_shutdown();
+#endif
     bus_off(CMD_VEHICLE);
 }
 

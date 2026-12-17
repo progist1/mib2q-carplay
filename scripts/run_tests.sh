@@ -429,6 +429,11 @@ cc -std=gnu99 -O1 -Wall -Wextra -Werror -Wno-unused-function \
     hook/framework/iap2_protocol.c -o "$OUT/vehicle_hook"
 "$OUT/vehicle_hook"
 
+printf '%-32s ' nav_pos_test
+cc -std=gnu99 -O1 -Wall -Wextra -Werror -Wno-unused-function \
+    -DENABLE_LOGGING=0 -Ihook tests/nav_pos_test.c hook/vehicle/nav_pos.c -o "$OUT/nav_pos"
+"$OUT/nav_pos"
+
 printf '%-32s ' nav_boost_test
 # The test interposes libc with ld --wrap, which macOS ld64 lacks; it runs on Linux (CI).
 if printf 'int main(void){return 0;}\n' | cc -x c - -Wl,--wrap=open -o "$OUT/wrap_probe" 2>/dev/null; then

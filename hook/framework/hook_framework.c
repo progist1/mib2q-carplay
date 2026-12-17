@@ -8,6 +8,7 @@
  * framework through hook_module_def_t; the framework reaches them only through
  * hook_module_table (hook/main.c). */
 #include "hook_framework.h"
+#include "../vehicle/nav_pos.h"
 #include "state_trace.h"
 
 #include <fcntl.h>
@@ -1372,14 +1373,19 @@ HOOK_EXPORT int mhi2q_wireless_iap2_nmea(const char* sentence, size_t length) {
         pthread_mutex_unlock(&semantic_rx);
         return 0;
     }
-    if (semantic_active && (semantic_location & type)) {
-        uint8_t payload[168];
+    if (semantic_active) {
         char text[161];
-        size_t size;
-        memcpy(text, sentence, length);
-        text[length] = 0;
-        size = iap2_build_tlv_str(payload, sizeof(payload), 0, text);
-        result = size && hook_inject_message(0xfffb, payload, size) == HOOK_OK ? 1 : 0;
+        size_t rewritten = nav_pos_process_nmea(sentence, length, text, sizeof(text));
+        if (semantic_location & type) {
+            uint8_t payload[168];
+            size_t size;
+            if (rewritten == 0) {
+                memcpy(text, sentence, length);
+                text[length] = 0;
+            }
+            size = iap2_build_tlv_str(payload, sizeof(payload), 0, text);
+            result = size && hook_inject_message(0xfffb, payload, size) == HOOK_OK ? 1 : 0;
+        }
     }
     pthread_mutex_unlock(&semantic_rx);
     return result;
