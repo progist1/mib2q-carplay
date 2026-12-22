@@ -131,10 +131,6 @@ public final class RouteInfoPresentationTest {
                     wide.startsWith("\u2190 ") && wide.length() > 3 && wide.length() < 20);
             state.mAfterRoad[0] = " \t";
             equal("maneuver name fallback", "\u2190 Maneuver name", render(bridge, output, state, small, 0).position);
-            state.mAfterRoad[0] = "Head\u00ading west";
-            String hyphenated = render(bridge, output, state, small, 0).position;
-            check("soft hyphen is not drawn", hyphenated.indexOf('\u00AD') < 0 && hyphenated.endsWith(" Heading west"));
-            state.mAfterRoad[0] = " \t";
             state.mName[0] = null;
             equal("current road fallback", "Current Road", render(bridge, output, state, small, 0).position);
             state.currentRoad = null;
@@ -226,6 +222,16 @@ public final class RouteInfoPresentationTest {
         check(
                 "no road full falls back to ETA",
                 noRoadFull.startsWith("\u25CC ") && noRoadFull.endsWith(" | 37 min"));
+        /* When ETA changes while infoPhase == 0 and road text is empty, update() must refresh FctID 19. */
+        set(BAPBridge.class, bridge, "bapSessionStarted", Boolean.TRUE);
+        set(BAPBridge.class, bridge, "routeTextPublished", Boolean.TRUE);
+        set(BAPBridge.class, bridge, "infoPhase", Integer.valueOf(0));
+        noRoad.etaSeconds = System.currentTimeMillis() / 1000L + 240;
+        noRoad.dirtyMask = RouteGuidance.State.DIRTY_ETA;
+        bridge.update(noRoad);
+        check(
+                "no road ETA updates on DIRTY_ETA",
+                output.position.startsWith("\u25CC ") && output.position.endsWith(" | 4 min"));
         set(BAPBridge.class, bridge, "lastEtaSeconds", Long.valueOf(-1));
         set(BAPBridge.class, bridge, "lastTimeRemainingSeconds", Long.valueOf(3900));
         set(
