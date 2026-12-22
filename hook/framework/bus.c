@@ -25,6 +25,9 @@
  */
 
 #include "bus.h"
+#if HOOK_AUDIO
+#include "../audio/audio_hook.h"
+#endif
 #include "signal_guard.h"
 #include "logging.h"
 #ifdef HOOK_CURSOR_OVERLAY
@@ -874,6 +877,9 @@ static void* timer_main(void* arg) {
 #endif
 #ifdef HOOK_CURSOR_OVERLAY
         cursor_overlay_tick();
+#endif
+#if HOOK_AUDIO
+        spa_audio_status_tick();
 #endif
     }
     g_timer_up = false;

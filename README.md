@@ -11,7 +11,7 @@ on the cluster (CarPlay AltScreen and the Android Auto cluster display).
 > Use it only on a unit you own, back up every file you change, and accept that
 > you do it at your own risk.
 
-[Upcoming 1.7 changelog](docs/release/CHANGELOG-1.7.md) · [Release notes for 1.6](docs/release/RELEASE_NOTES-1.6.md) · [1.6 changelog](docs/release/CHANGELOG-1.6.md)
+[Release notes for 1.7](docs/release/RELEASE_NOTES-1.7.md) · [1.7 changelog](docs/release/CHANGELOG-1.7.md) · [1.6 changelog](docs/release/CHANGELOG-1.6.md)
 
 ## Contents
 
@@ -52,19 +52,19 @@ CarPlay or Android Auto automatically.
   [`docs/wireless/README.md`](docs/wireless/README.md).
 - **[Console button shortcuts](docs/release/CHANGELOG-1.7.md#console-button-shortcuts) (configurable in 1.7).** By default NAV/MAP opens Maps, TEL opens
   Phone, MEDIA and RADIO open Now Playing, and MENU keeps its Audi function (original
-  support from luka-dev PR #109 by @hxsseeb). Set each key separately in CarPlay settings.
+  support from luka-dev PR #109 by @hxsseeb). Set each key in *CarPlay settings → Console keys*.
   MENU only remaps while CarPlay is on screen. *Media App* opens the current player's
   app or falls back to Now Playing if the player is unknown.
   With *Hold Key for Car Function* enabled, hold a mapped key for 600 ms to use its Audi function.
 - **Spatial Audio, Dolby Atmos and UpMix (1.7, from luka-dev).** With an external
   amplifier (Bang & Olufsen or Bose), Apple Music Spatial Audio plays as discrete 5.1, stereo
-  apps can be upmixed to 5.1 (*UpMix*: Off / Normal / Intense) and **Sound → Sound effects →
-  Sound processing** keeps separate profiles for General, CarPlay 2.0 and CarPlay 5.1. A B&O
+  apps can use UpMix (Natural by default, plus Off, Normal and Intense) and **Sound → Sound effects →
+  Sound processing** keeps separate profiles for General, CarPlay 2.0, CarPlay 5.1 and CarPlay 5.1.2. A B&O
   J525 flashed with upstream's custom firmware plays discrete 5.1.2 Dolby Atmos. The
   installer patches the audio driver `deva-ctrl-qc.so` only on external amplifiers; the MMI's
   built-in amplifier stays stock and stereo, with *Spatial Audio* and *UpMix* greyed out.
   Car validation pending. See [`docs/audio/README.md`](docs/audio/README.md).
-- **CarPlay apps on favorite buttons (1.7).** In *Assign App to Favorite*, highlight an app
+- **CarPlay apps on favorite buttons (1.7).** In *Assign app to favorite button*, highlight an app
   and hold button 1–8 to assign it. If the list is empty, connect the iPhone and select
   *Refresh app list*. The iPhone may require Enhanced Integration when pairing.
 - **Turn-by-turn on the cluster.** A 3D maneuver arrow is drawn over the stock cluster
@@ -94,24 +94,30 @@ CarPlay or Android Auto automatically.
   (defaults: turn card ON, ETA OFF, speed limit OFF, compass OFF). *All features on wide
   view* shows all four on the wide cockpit view only; it re-sends the cluster request on every
   wide ↔ small switch, which makes Yanosik restart (keep it OFF with Yanosik).
-- **Always Dark** in *Connection Manager → Options → CarPlay settings* requests night mode
+- **Always Dark** in *CarPlay settings → Display and maps* requests night mode
   on the Virtual Cockpit map and the main CarPlay display together. Leave it off to follow
   the MMI day/night setting. Android Auto keeps its own setting.
 - **Remembered cluster map.** Long-press the left steering-wheel roller to switch between
   the phone map and the native Audi map. The choice survives phone reconnects and car
   restarts, and is shared by CarPlay and Android Auto. Phone map is the default.
-- **CarPlay settings in the MMI** (*Connection manager → Options → CarPlay settings*, from
-  luka-dev's 2026-10-29 release, now 25 language bundles with English fallback): Maps on Cluster, Maneuver Cards Position
-  (left / center / right), Route Guidance, Map Cards during Guidance (hide the phone's turn
-  card and ETA while the cockpit shows native guidance), Guidance Maneuver Preview (show the
-  next maneuver, follow the road, or hide distant turns on the cluster and HUD), Preview
-  Timing (early, medium or late), plus the GEM map switches (turn card,
-  ETA, speed limit, compass, all features in wide view) and, from 1.5, the Android Auto cluster
-  map and day/night switches, *Pause Hidden Cluster Map*, *Hardware Video Decoder* (hardware or
-  software decoding of the cluster map) and *Cluster Map Frame Rate* (30 or 60), and from 1.6 *Touchpad Cursor* and *Cursor Speed*. They write the same files as the GEM
-  buttons, so both menus always agree. Host-tested; car validation pending.
+- **CarPlay settings in the MMI** (*Connection Manager → Options → CarPlay settings*) shows
+  the installed version at the bottom. Open a category and press **Back** to return to it.
+  *Assign app to favorite button* stays on the main page. The menu builds on luka-dev's 2026-10-29
+  release and includes 25 complete translations. Other languages use English. Shared controls use the
+  same files as GEM. Host tests pass and in-car validation is pending.
   Status and open issues are in
   [`docs/deploy/altscreen-mhi2q.md`](docs/deploy/altscreen-mhi2q.md).
+
+  | Category | Settings |
+  | --- | --- |
+  | Display and maps | Cluster map, Always Dark, card position, turn card, ETA, speed limit, compass and wide view |
+  | Route guidance | Cluster and HUD directions, map cards during guidance, maneuver preview and timing |
+  | Wireless connections | Wireless CarPlay, wireless Android Auto and car Wi-Fi internet, when wireless is installed |
+  | Console keys | Short presses, hold for car function and assignments for MENU, NAV, MEDIA, TEL and RADIO |
+  | Audio | Spatial Audio, UpMix, center, bass, listening position, volume matching and peak protection |
+  | Android Auto maps | Cluster map and day/night mode |
+  | Cluster map video | Pause while hidden, hardware decoding and frame rate (30 or 60 fps) |
+
 - **Android Auto.** The Google Maps / Waze map video on the cluster (following the Large,
   Classic and Sport cockpit layouts), the same turn arrow, distance, lanes, route text and
   HUD as CarPlay, and Android Auto cover art. While *Route guidance* is ON the phone is told
@@ -268,7 +274,7 @@ This runs every build below in order, then replaces
 To package a versioned release (the layout of the GitHub release zips) instead:
 
 ```sh
-./scripts/build_release.sh              # full build, then release/mib2q-carplay-1.6/ and .zip
+./scripts/build_release.sh              # full build, then release/mib2q-carplay-<version>/ and .zip
 NO_BUILD=1 ./scripts/build_release.sh   # package the build that is already staged
 ```
 
@@ -280,7 +286,7 @@ The individual builds write to `build/`:
 ```sh
 ./scripts/build_hook.sh                 # → build/libcarplay_hook.so, build/libcarplay_apac.so
 ./scripts/build_renderers.sh            # → build/maneuver_render
-./scripts/build_java.sh                 # → build/carplay_hook.jar
+./scripts/build_java.sh                 # → build/carplay_hook.jar and build/VERSION
 # optional: AltScreen (CarPlay map video on the cluster)
 bash scripts/build_altscreen_render.sh  # → build/altscreen_render
 ./scripts/build_altscreen_hook.sh       # → build/libaltscreen111_mhi2q.so
@@ -390,6 +396,10 @@ Instead of swapping the `/mod` folder on the card for every action, install the 
 copy `mods/menu_install_MoreIncredibleBash/mod/` to the card as `/mod/` (generated by
 `scripts/build_all.sh` / `scripts/build_gem_menu.sh`), run **M.I.B. → Advanced Settings →
 Run Custom Script**, then reboot. The Green Engineering Menu now has a **CarPlay-RGI** page.
+Select **Installed version, audio and cluster video status** to see the version without an SD card.
+Release builds show the package version and source builds show the build ID.
+Map, guidance, controls, Android Auto, video and calibration settings have separate submenus.
+Find logging and probes under **CarPlay_diagnostics** and updates and removal under **CarPlay_installation**.
 Its buttons run byte-identical copies of the M.I.B. mods, stored on the unit in
 `/mnt/app/eso/hmi/engdefs/scripts/carplay/`.
 
@@ -400,13 +410,12 @@ Its buttons run byte-identical copies of the M.I.B. mods, stored on the unit in
 | Cluster video (AltScreen) ON / OFF | AltScreen advertisement on/off (next phone connect) | no |
 | Route guidance ON / OFF | turn route guidance on/off at runtime | no |
 | CarPlay guidance only during phone routes ON / OFF | With *Route guidance* on, keep Audi guidance on the HUD and cluster until a phone route starts ([#67](https://github.com/kamgurgul/mib2q-carplay/issues/67)). Default OFF. Reconnect after changing this setting. Ending the phone route lets you start Audi guidance again. | no |
-| Try to fix map centering ON / OFF | experimental, CarPlay: 1 s after the cluster map appears, the phone gets another ViewArea and then the visible one again, to centre a map that stays off-centre until VIEW is pressed (default OFF; from the next time the map appears) | no |
 | Calibration grid ON / OFF | toggle the calibration grid over the cluster video | no |
 | Apply SafeArea from SD | apply `carplay_safearea.conf` (wide VC map), `carplay_safearea_small.conf` (classic small map) and/or `carplay_safearea_sport.conf` (Sport skin small map) from the card root | yes |
 | Reset SafeArea to built-in | drop both custom SafeAreas | no |
 | Small-map SafeAreas ON / OFF | toggle between three ViewAreas (wide + classic + sport) and a single wide one (next CarPlay connect) | no |
 | Re-request cluster map | re-send the cluster request in the running session so iOS picks the map app again (test) | no |
-| Cluster video status | show what the cluster video renderer and the hooks report now: hardware or software decode and why hardware is off, frame and key-frame counters, the stream-111 counters, the last Android Auto events, the opt-in switches set (read-only) | no |
+| Installed version, audio and cluster video status | Show the version, audio input and output, peak counters, decoder, frame and key-frame counters, stream-111 counters, recent Android Auto events and enabled options | no |
 | Pause cluster map while hidden ON / OFF | opt-in, experimental, CarPlay and Android Auto: the phone stops the cluster stream while the cockpit shows another tab or the Audi map, and resumes when the phone map is back (applies at the next view change) | no |
 | HW decoder ON / OFF | toggle hardware H.264 decode for the cluster video, CarPlay and Android Auto (default ON; next phone connect) | no |
 | HW decoder 2-min delayed start ON / OFF | CarPlay and Android Auto decode in software for the first 2 minutes after an MMI start, then switch to hardware (default OFF: hardware at once). Turn on if the MMI freezes when the phone connects right after a start | no |
@@ -417,16 +426,14 @@ Its buttons run byte-identical copies of the M.I.B. mods, stored on the unit in
 | Android Auto cluster key frame on demand ON / OFF | default ON (1.6): when the cluster map needs a key frame, ask the phone for one (video focus bounce, at most every 10 s) instead of waiting up to a minute or two for its next one, as after every switch between Android Auto and the MMI menus ([#79](https://github.com/kamgurgul/mib2q-carplay/issues/79)). OFF writes `/mnt/app/root/aa_cluster.keyframe_refocus_off`; turn it off if Android Auto drops right after such a switch | no |
 | Siri on short voice-key press ON / OFF | opt-in: with CarPlay connected a short press of the wheel voice key opens Siri instead of the car's voice control (default OFF; applies at once) | no |
 | Touchpad as D-pad ON / OFF | MMI touchpad as CarPlay D-pad, or stock touchpad input (next CarPlay connect) | no |
-| Touchpad cursor ON / OFF | opt-in, test: the MMI touchpad moves a cursor ring over the CarPlay screen, the knob clicks under it, two fingers pan and pinch the map (luka-dev; default OFF = D-pad; next CarPlay connect). Writes `/mnt/app/carplay_touch_cursor` | no |
-| Touchpad cursor light: forward / trail | test: the moving ring's light points along the motion (default, as luka-dev draws it) or back as a trail (`/mnt/app/carplay_touch_cursor_trail`; within a second) | no |
-| Touchpad cursor speed | cursor speed: normal (default) → fast → very slow → slow (`/mnt/app/carplay_touch_cursor_speed`; at the next touch) | no |
 | HW decoder probe (OMX) | log the OMX decoder's requirements to `/tmp/altscreen_render.log` (diagnostics only) | no |
 | Copy stock lsd.jxe to SD | extract_lsd mod | yes |
 | Uninstall CarPlay | uninstall mod (the menu stays) | no |
 | Remove this menu | delete the menu (gone after the next reboot) | no |
 
-After a new build, keep using **Install / update**; re-run menu_install only when the mod
-scripts themselves changed.
+To get the new categories and version display on a unit with an older menu, run the full
+release setup once. Later program updates can use **CarPlay_installation → Install / update CarPlay**
+as long as the menu and its bundled scripts stay the same.
 
 ## Recovery: head unit stuck on the boot logo
 
@@ -446,10 +453,9 @@ and was confirmed on a car there
 2. Copy the rescue folder's files over it, replacing the existing ones:
    - `Swdlautorun.txt` (an empty file) into the card root. It turns on SWDL autorun. M.I.B.
      ships it switched off as `_Swdlautorun.txt`.
-   - `Launcher/stuff.sh` into `Launcher/`. It is M.I.B.'s own script, plus blocks at the
+   - `Launcher/stuff.sh` into `Launcher/`. It is M.I.B.'s own script, plus two blocks at the
      start: one deletes `carplay_hook.jar` from `/mnt/app/eso/hmi/lsd/jars`, the other puts
-     back a stock `usblauncher_otg.lua` if an older installer left a `.carplay-stock` backup,
-     and a stock `libdm_modMain.so` if the installer patched the display manager (touch cursor).
+     back a stock `usblauncher_otg.lua` if an older installer left a `.carplay-stock` backup.
 
 **Use it:**
 
@@ -484,7 +490,7 @@ before restarting.
 | `/tmp/carplay_crash.log` | one line per fatal signal in `dio_manager` this boot (`t=<uptime> [hook] FATAL SIGSEGV in dio_manager pid=…`); absent = no crash |
 | `/tmp/altscreen111.log`, `/tmp/altscreen_render.log` | AltScreen hook and renderer (both phone types) |
 | `/tmp/aa_cluster_hook.log`, `/tmp/aa_wrapper.log` | Android Auto hook in `gal` and its launcher |
-| `/tmp/altscreen_render.status`, `/tmp/mibr-alt111-gen2.status` | cluster video renderer and CarPlay stream-111 state, shown by GEM *Cluster video status* |
+| `/tmp/altscreen_render.status`, `/tmp/mibr-alt111-gen2.status` | cluster video renderer and CarPlay stream-111 state, shown by GEM *Installed version, audio and cluster video status* |
 
 By default only warnings and errors are logged. `touch /mnt/app/carplay_verbose`
 enables full logging from the next phone connect. Without a shell, run

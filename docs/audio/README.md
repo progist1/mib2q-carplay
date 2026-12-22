@@ -1,7 +1,9 @@
 # Spatial Audio, Dolby Atmos and UpMix
 
 Ported in 1.7 from [luka-dev/mib2q-carplay-rgi](https://github.com/luka-dev/mib2q-carplay-rgi)
-(`main` at `5de7216`). Upstream's audio documentation is copied into this folder; start at
+(`main` at `5de7216`) with selected playback and height fixes from
+[MHI2Q-2026-12-19](https://github.com/luka-dev/mib2q-carplay-rgi/releases/tag/MHI2Q-2026-12-19)
+(`d20ac09`). For upstream's original audio documentation, start at
 [README.upstream.md](README.upstream.md). It covers the research, the measurements and the
 DSP. [Upstream material](#upstream-material) lists the rest that was copied with it. This page covers what the fork ships,
 where it differs from upstream and how to check it on a unit. In-car testing in this fork
@@ -13,7 +15,7 @@ is pending.
 | --- | --- | --- |
 | **Spatial Audio** | External amplifier (Bang & Olufsen or Bose) | Apple Music Spatial Audio tracks as discrete 5.1 over CarPlay's buffered stream (APAC decoder `libcarplay_apac.so`) |
 | **Dolby Atmos 5.1.2** | B&O J525 with upstream's [custom amplifier firmware](../../amp_upgrade_SWUP/README.txt) | Discrete 8-channel 5.1.2 with the A-pillar height speakers |
-| **UpMix** | External amplifier | Stereo apps (Spotify, YouTube Music…) spread to 5.1 by the `SCENE` renderer and its mask net (`scene_masknet_c.bin`): **Off**, **Normal**, **Intense** (default) |
+| **UpMix** | External amplifier | Stereo apps (Spotify, YouTube Music…) spread to 5.1 by the `SCENE` renderer and its mask net (`scene_masknet_c.bin`): **Off**, **Normal**, **Intense**, **Natural** (default) |
 | **Sound processing profiles** | External amplifier | **Sound → Sound effects → Sound processing**: separate surround and 3D/height settings for **General** (radio, media, Bluetooth), **CarPlay 2.0**, **CarPlay 5.1** and **CarPlay 5.1.2** |
 | **Format badges** | External amplifier | **2.0**, **5.1** or the Dolby Double-D in the Now Playing bar and the Entertainment drawer while CarPlay plays |
 | **Amplifier controls** | External amplifier | **Subwoofer** unlocked where the amplifier has one; Bose shows the AudioPilot switch, B&O a level control |
@@ -23,19 +25,56 @@ Cars with the MMI's built-in amplifier play stereo as before. **Spatial Audio** 
 
 ## Settings
 
-- **Connection manager → Options → CarPlay settings**: **Spatial Audio** (on by default)
-  and **UpMix** (*Off / Normal / Intense*, default *Intense*). They are the last two rows.
-  The Dolby badge beside Spatial Audio identifies the installed 5.1.2 output mode.
-  The Now Playing badge follows the current track. Reconnect the iPhone after changing
-  Spatial Audio. UpMix changes apply while the music plays.
-- **Sound → Sound effects → Sound processing**: the per-source profiles. A **CarPlay
-  settings** row at the end of **Sound** opens the CarPlay settings screen from anywhere.
+Open **Connection manager → Options → CarPlay settings → Audio**. Spatial Audio
+starts on. Reconnect the iPhone after changing it. The other controls apply live.
+On a 5.1.2 amplifier, a Dolby badge beside Spatial Audio identifies the installed
+output mode. The Now Playing badge follows the current track.
 
-Like the other CarPlay settings, both switches are files under `/mnt/app/root/`:
-`carplay_spatial.off` (present = Spatial Audio off) and `carplay_upmix` (`0`, `1` or `2`;
-absent = Intense). The jar sends both to the hook over CarplayBus (`CMD_SPATIAL`,
-`CMD_UPMIX`, `CMD_AUDIO_CFG`). It sends them again whenever `dio_manager` restarts. The
-profile values live in the Sound app's own HMI storage, as upstream.
+| Control | Effect |
+| --- | --- |
+| UpMix | Natural keeps more of the stereo mix in front and adds no minimum rear fill. Normal and Intense can reduce their extra rear fill when it would pull a centered sound to one side. Off sends stereo to the front pair. |
+| Center level | −2, 0 or +2 dB on the synthesized center channel. |
+| Bass assist | −2, 0 or +2 dB on the extra low-frequency channel. The positive step is limited to +1 dB for detected Bose amps on the six-channel profile. |
+| Listening position | All seats leaves the balance unchanged. Front left or Front right reduces the nearer front channel by 1.5 dB. This is a level adjustment only. |
+| Volume matching | Optional for buffered music. With no valid SoundCheck metadata, measure main-channel RMS excluding LFE, then reduce loud passages by up to 6 dB after a two-second warmup. Quiet passages get no boost. |
+| Peak protection | Optional for buffered music. A linked limiter uses 4× interpolation and a −1 dBFS target. It checks up to 64 buffered frames together and includes the previous seven output frames at each boundary. It adds no playback delay. A separate true-peak meter may measure a different peak. |
+
+Center, bass and seat adjustments apply only to stereo UpMix. Both optional
+buffered controls default off. They apply across stereo, 5.1 and 5.1.2, independently
+of UpMix. Calls and navigation keep their existing audio paths.
+At a track change without new loudness metadata, the previous SoundCheck gain
+returns to unity over 20 ms, even with volume matching off.
+Use **Sound → Sound effects → Sound processing** for the separate height and surround
+profiles. Keep the 5.1.2 height setting at its existing value for the first comparison.
+
+Settings live under `/mnt/app/root/`. The `carplay_spatial.off` marker disables Spatial
+Audio. `carplay_upmix` values 0, 1, 2 and 3 mean Off, Normal, Intense and Natural.
+With no file, Natural replaces the previous Intense default. The other overrides are
+`carplay_upmix_center`, `carplay_upmix_bass`, `carplay_upmix_seat`, `carplay_match` and
+`carplay_peak`. Java replays the level and controls together on every hook connection.
+The original one-byte level command remains valid. The amplifier profile stays under
+installer control.
+
+### Checking the upgraded J525
+
+Open **CarPlay-RGI → Installed version, audio and cluster video status** in GEM while
+a track plays. The installer mode should be `external_512`. A stereo track can show
+`input=2.0 output=8ch`. Check for `input=5.1.2 output=8ch` with a known discrete track.
+The channel counts describe the digital route. They cannot verify the speaker wiring.
+
+To check the first track, start a fresh CarPlay session with a known 5.1.2 track
+before playing stereo. Listen for both height channels. If logging is enabled,
+look for `SAD metadata (cold_buffered)` with `8ch/24bit/48000Hz`, `asad=0xff`
+and `rc=0`. That confirms the driver accepted the eight-channel layout. Repeat
+after a stereo track to compare. For stereo UpMix, toggle height while music
+plays and listen for a smooth transition with no interruption in the other speakers.
+
+`buffered_rail_catches` counts interventions by the final sample guard and
+`peak_attacks` counts interpolated limiter attacks since the hook started. Neither
+counter measures clipping in the amplifier. A realtime deadline fallback shows
+`guard_bypass=1`. Reopen the status page to refresh the snapshot. When idle,
+the route describes the last playback session. Settings still update once a
+second. Center and bass steps of −1, 0 and 1 mean lower, neutral and higher.
 
 ## Navigation prompts
 
@@ -172,7 +211,7 @@ installed by this fork's scripts.
 
 ## Checking a unit
 
-Run **CarPlay-RGI → Save logs to SD**. In `carplay_logs/NNN/`, check each layer separately.
+Run **CarPlay-RGI → CarPlay_diagnostics → Save logs to SD**. In `carplay_logs/NNN/`, check each layer separately.
 
 1. **Hardware.** Compare `audio/amplifier.txt` (when RCC inventory is available) or the
    M.I.B. backup's `*-version.txt` with the [upstream J525 targets](../../amp_upgrade_SWUP/README.txt).

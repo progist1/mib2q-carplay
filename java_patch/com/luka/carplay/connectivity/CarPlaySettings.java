@@ -30,12 +30,13 @@ public final class CarPlaySettings {
      * (CMD_SPATIAL / CMD_UPMIX), and only processes audio on an external amplifier. */
     public static final int SPATIAL = 26, UPMIX = 27;
     public static final int ALWAYS_DARK = 28;
+    public static final int CENTER = 29, BASS = 30, SEAT = 31, MATCH = 32, PEAK = 33;
     /* Touchpad cursor (GEM "Touchpad cursor ON / OFF" and "Touchpad cursor speed"): the same
      * files as TouchCursorSettings; speed 0 very slow .. 3 fast, 2 (no file) normal. */
-    public static final int TOUCH_CURSOR = 29, CURSOR_SPEED = 30;
-    public static final int COUNT = 31;
+    public static final int TOUCH_CURSOR = 34, CURSOR_SPEED = 35;
+    public static final int COUNT = 36;
     /* UpMix levels, the hook's SPA_UPMIX_LEVEL_*. */
-    public static final int UPMIX_OFF = 0, UPMIX_NORMAL = 1, UPMIX_INTENSE = 2;
+    public static final int UPMIX_OFF = 0, UPMIX_NORMAL = 1, UPMIX_INTENSE = 2, UPMIX_NATURAL = 3;
     /* Frame rates offered: 30 (default, no file) or 60, the two Android Auto knows; the CarPlay
      * hook takes the same file. The cockpit itself captures the map at 30 fps. */
     private static final int[] FPS_VALUES = {30, 60};
@@ -72,11 +73,17 @@ public final class CarPlaySettings {
         "root/carplay_spatial.off",
         "root/carplay_upmix",
         "root/carplay_always_dark",
+        "root/carplay_upmix_center",
+        "root/carplay_upmix_bass",
+        "root/carplay_upmix_seat",
+        "root/carplay_match",
+        "root/carplay_peak",
         "carplay_touch_cursor",
         "carplay_touch_cursor_speed"
     };
     private static final int[] DEFAULTS = {
-        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_INTENSE, 0, 0, 2
+        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_NATURAL, 0, 1, 1, 0, 0, 0,
+        0, 2
     };
     private static final String[] LAYOUTS = {"", "left", "top", "right"};
     private final File root, temporary;
@@ -96,8 +103,8 @@ public final class CarPlaySettings {
 
     public static int choices(int key) {
         if (key >= MENU && key <= RADIO) return 6;
-        if (key == PREVIEW || key == PREVIEW_TIMING || key == UPMIX) return 3;
-        if (key == CURSOR_SPEED) return 4;
+        if (key == UPMIX || key == CURSOR_SPEED) return 4;
+        if (key == PREVIEW || key == PREVIEW_TIMING || (key >= CENTER && key <= SEAT)) return 3;
         return key == LAYOUT ? 4 : key == FPS ? FPS_VALUES.length : (key == SPEED || key == COMPASS ? 3 : 2);
     }
 
@@ -124,7 +131,7 @@ public final class CarPlaySettings {
 
     /** Settings stored as a number in their file (absent or invalid = the default). */
     private static boolean valueFile(int key) {
-        return key == PREVIEW_TIMING || (key >= MENU && key <= RADIO) || key == UPMIX;
+        return key == PREVIEW_TIMING || (key >= MENU && key <= RADIO) || key == UPMIX || (key >= CENTER && key <= PEAK);
     }
 
     private static boolean onMarker(int key) {
@@ -135,6 +142,11 @@ public final class CarPlaySettings {
     /** Settings that change the CarPlay cluster URL (the hook re-sends showUI for them). */
     public static boolean changesMapUrl(int key) {
         return key >= LAYOUT && key <= WIDE && key != GUIDANCE && key != PREVIEW;
+    }
+
+    String installedVersion() {
+        String version = read(new File(root, "root/hooks/carplay.version"));
+        return version == null || version.length() == 0 ? com.luka.carplay.core.CarPlayApp.BUILD_ID : version;
     }
 
     public int get(int key) {

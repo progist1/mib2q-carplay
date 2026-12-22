@@ -100,9 +100,8 @@ static const float kCabinSampleLimit = 32275.0f; /* 0.985 FS + rounding margin *
  * matrix treated the rear buses as 6-9 dB hotter than the speakers are. */
 static const float kCabinTrueMaxColumnNorm = 1.82f;
 static const float kCabinClearMaxColumnNorm = 1.34f;
-/* Height TFL/TFR rail ceiling (0.48 FS = -6.38 dBFS): even with MMI 3D = High (+6 dB)
- * in V850 Cave 1, peak reaches 0.48 * 1.9953 = 0.958 FS without clipping C4ED3. */
-static const float kCabinHeightSampleLimit = 15728.0f;
+/* Leave headroom for MMI 3D High and the J525 crossover on synthesized height. */
+static const float kCabinHeightSampleLimit = 9500.0f;
 #define CABIN_FLOOR 0.00001122018454f
 static const float kInputMatrix[6][8] = {
     {0.8360f, CABIN_FLOOR, 0.4040f, CABIN_FLOOR, 0.4750f, CABIN_FLOOR, 0.3190f, CABIN_FLOOR},
@@ -717,7 +716,8 @@ void spa_stereo_upmix_config_set_vehicle_scene(struct spa_stereo_upmix_config *c
     spa_stereo_upmix_config_set_scene_front_keep_db(config, 1.5f);
     spa_stereo_upmix_config_set_scene_wide_pair(config, 0.35f);
     spa_stereo_upmix_config_set_scene_inst_gamma_lo(config, 1.5f);
-    spa_stereo_upmix_config_set_scene_bleed_cancel(config, 0.15f);
+    spa_stereo_upmix_config_set_scene_bleed_cancel(
+        config, (config && config->profile == SPA_UPMIX_PROFILE_CLEAR_512) ? 0.0f : 0.15f);
 }
 
 void spa_stereo_upmix_config_set_profile(struct spa_stereo_upmix_config *config,
@@ -1058,14 +1058,14 @@ int spa_stereo_upmix_init(struct spa_stereo_upmix *state,
         saved.front_gain_q15 = 32768u;
     memset(state, 0, sizeof(*state));
     state->config = saved;
+    for (k = 0; k < 4; ++k) state->trim[k] = state->trim_target[k] = 1.0f;
     if (saved.backend == SPA_STEREO_UPMIX_SCENE) {
         status = spa_scene_arm(state, 1, 0);
         if (status != SPA_STEREO_UPMIX_OK) return status;
     }
     spa_upmix_reset_runtime_dsp(&state->_runtime);
     /* start at the configured level, tuned and without a fade */
-    spa_upmix_set_tune_target(state, saved.level == SPA_UPMIX_LEVEL_INTENSE
-                              ? SPA_UPMIX_LEVEL_INTENSE : SPA_UPMIX_LEVEL_NORMAL);
+    spa_upmix_set_tune_target(state, saved.level == SPA_UPMIX_LEVEL_OFF ? SPA_UPMIX_LEVEL_NORMAL : saved.level);
     for (k = 0; k < SPA_UPMIX_TUNE_SLOTS; k++) state->_tune[k] = state->_tune_target[k];
     state->_tune_t = 1.0f;
     state->_level_applied = saved.level;
@@ -1085,7 +1085,7 @@ int spa_stereo_upmix_reset(struct spa_stereo_upmix *state)
     if (!state) return SPA_STEREO_UPMIX_ERROR_ARGUMENT;
     if (state->_initialized != SPA_STEREO_UPMIX_MAGIC)
         return SPA_STEREO_UPMIX_ERROR_NOT_INITIALIZED;
-    level = state->_level_req;
+    level = __atomic_load_n(&state->_level_req, __ATOMIC_RELAXED);
     if (level < 0 || level >= SPA_UPMIX_LEVEL_COUNT) level = SPA_UPMIX_LEVEL_NORMAL;
     /* Everything up to the SCENE part; the engine and the mask net keep their
      * tables and re-arm their state below (a reset runs inside the realtime
@@ -1247,7 +1247,7 @@ static inline float spa_upmix_allpass(float x, float *buf, uint32_t len, uint32_
 }
 
 /* Shared 0..1 Normal-to-Intense glide. */
-enum { kIntenseMix = 9 };
+enum { kIntenseMix = 9, kNaturalMix = 14 };
 
 /* First-order high shelf, 7.2 kHz / -0.5 dB at the 48 kHz scene rate.
  * At full mix H(z) = 1 - 0.0377706 (1-z^-1)/(1-0.35041788 z^-1).
@@ -1264,15 +1264,23 @@ static void spa_upmix_treble_shelf(struct spa_stereo_upmix *state, float o[6])
     }
 }
 
-static void spa_upmix_rear_floor(struct spa_stereo_upmix *state, float o[6], float prog_gain)
+/* expf belongs at block rate, especially on the eight-channel J525 path. */
+static float spa_upmix_floor_ratio(const struct spa_stereo_upmix *state)
 {
-    struct spa_stereo_upmix_runtime *rt = &state->_runtime;
     const int clean_matrix = state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512;
     const float db = state->config.scene_rear_floor_db;
     const float flr_ratio = clean_matrix
         ? (db > 0.0f ? expf(-0.2302585093f * (db + 4.0f * (1.0f - state->_tune[kIntenseMix]))) : 0.0f)
         : ((db > 0.0f && state->_tune[kIntenseMix] > 0.0f)
             ? state->_tune[kIntenseMix] * expf(-0.2302585093f * db) : 0.0f);
+    return (1.0f - state->_tune[kNaturalMix]) * flr_ratio;
+}
+
+static void spa_upmix_rear_floor(struct spa_stereo_upmix *state, float o[6], float prog_gain,
+                                 float flr_ratio)
+{
+    struct spa_stereo_upmix_runtime *rt = &state->_runtime;
+    const int clean_matrix = state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512;
     float fl, fr, fc, rl, rr, sv, v_canc, v_keep, src_l, src_r, d_l, d_r;
     float pf, pr, ps, gate, need, g_tgt = 0.0f, guard_yield, g_eff, fill_l, fill_r;
 
@@ -1334,6 +1342,23 @@ static void spa_upmix_rear_floor(struct spa_stereo_upmix *state, float o[6], flo
     if (g_eff <= 0.0f) return;
     fill_l = g_eff * d_l;
     fill_r = g_eff * d_r;
+    /* Different decorrelation delays can reinforce a centred tone on one side
+     * and cancel it on the other. Measure the candidate (before correction)
+     * over 60 ms so the attenuator cannot hunt. Preserve authored stereo pans. */
+    {
+        float l = rl + fill_l / 32768.0f, r = rr + fill_r / 32768.0f;
+        float side = fl - fr;
+        float narrow, imbalance, keep;
+        rt->_floor_side += 0.0002083f * (side * side - rt->_floor_side);
+        rt->_floor_left += 0.0003472f * (l * l - rt->_floor_left);
+        rt->_floor_right += 0.0003472f * (r * r - rt->_floor_right);
+        narrow = 1.0f - spa_upmix_smoothstep(rt->_floor_side / (rt->_floor_pf + 1e-12f), 0.005f, 0.08f);
+        imbalance = spa_upmix_absf(rt->_floor_left - rt->_floor_right) /
+                    (rt->_floor_left + rt->_floor_right + 1e-12f);
+        keep = 1.0f - narrow * spa_upmix_smoothstep(imbalance, 0.16f, 0.45f);
+        fill_l *= keep;
+        fill_r *= keep;
+    }
     {
         const float pg = prog_gain > 1.0e-6f ? prog_gain : 1.0f;
         const float ceil_bus = (kCabinSampleLimit - 16.0f) / pg;
@@ -1369,14 +1394,32 @@ static const float kUpmixLevels[SPA_UPMIX_LEVEL_COUNT][4] = {
     { 1.0f, 1.0f, 0.10f, 12000.0f },   /* INTENSE */
 };
 
+/* +/-2 dB before the existing linked speaker guards. Seat compensation
+ * attenuates the nearer front by 1.5 dB. No delay or crossover changes.
+ * A Bose indication never overrides the installer-selected J525 matrix. */
+void spa_stereo_upmix_set_trims(struct spa_stereo_upmix *state, unsigned center,
+                                unsigned bass, unsigned seat, int bose)
+{
+    static const float gain[3] = {0.7943282f, 1.0f, 1.2589254f};
+    if (!state || center > 2 || bass > 2 || seat > 2) return;
+    state->trim_target[0] = seat == 1 ? 0.8413951f : 1.0f;
+    state->trim_target[1] = seat == 2 ? 0.8413951f : 1.0f;
+    state->trim_target[2] = gain[center];
+    /* Do not assume J525 woofer headroom on Bose. */
+    state->trim_target[3] = bose && state->config.profile == SPA_UPMIX_PROFILE_STOCK_51 &&
+                            bass == 2 ? 1.1220185f : gain[bass];
+}
+
 void spa_stereo_upmix_set_level(struct spa_stereo_upmix *state, int level)
 {
-    if (state && level >= 0 && level < SPA_UPMIX_LEVEL_COUNT) state->_level_req = level;
+    if (state && level >= 0 && level < SPA_UPMIX_LEVEL_COUNT)
+        __atomic_store_n(&state->_level_req, level, __ATOMIC_RELAXED);
 }
 
 void spa_stereo_upmix_set_height_enabled(struct spa_stereo_upmix *state, int enabled)
 {
-    if (state) state->_height_req = enabled ? 1 : 0;
+    if (state)
+        __atomic_store_n(&state->_height_req, enabled ? 1 : 0, __ATOMIC_RELAXED);
 }
 
 static void spa_upmix_set_tune_target(struct spa_stereo_upmix *state, int level)
@@ -1384,7 +1427,8 @@ static void spa_upmix_set_tune_target(struct spa_stereo_upmix *state, int level)
     const struct scene_config *c = &state->config.scene;
     int k;
 
-    if (level == SPA_UPMIX_LEVEL_NORMAL) {
+    state->_tune_target[kNaturalMix] = level == SPA_UPMIX_LEVEL_NATURAL ? 1.0f : 0.0f;
+    if (level == SPA_UPMIX_LEVEL_NORMAL || level == SPA_UPMIX_LEVEL_NATURAL) {
         state->_tune_target[0] = c->alpha;
         state->_tune_target[1] = c->inst_alpha;
         state->_tune_target[2] = c->duck_depth;
@@ -1399,6 +1443,16 @@ static void spa_upmix_set_tune_target(struct spa_stereo_upmix *state, int level)
         state->_tune_target[11] = 0.0f;
         state->_tune_target[12] = 0.0f;
         state->_tune_target[13] = 0.0f;
+        if (level == SPA_UPMIX_LEVEL_NATURAL) {
+            /* Retain more direct sound, including on the clean 5.1.2 matrix.
+             * Keep discrete height available, with no synthetic rear floor. */
+            state->_tune_target[0] *= 0.55f;
+            state->_tune_target[1] *= 0.55f;
+            state->_tune_target[5] *= 0.5f;
+            state->_tune_target[6] *= 0.70f;
+            state->_tune_target[7] *= 0.5f;
+            state->_tune_target[8] *= 0.5f;
+        }
     } else if (level == SPA_UPMIX_LEVEL_INTENSE) {
         for (k = 0; k < 4; k++) state->_tune_target[k] = kUpmixLevels[level][k];
         state->_tune_target[4] = c->front_keep_db > 0.0f ? 4.5f : 0.0f;
@@ -1418,7 +1472,7 @@ static void spa_upmix_set_tune_target(struct spa_stereo_upmix *state, int level)
 static void spa_upmix_apply_level(struct spa_stereo_upmix *state)
 {
     const int prev = state->_level_applied;
-    const int level = state->_level_req;
+    const int level = __atomic_load_n(&state->_level_req, __ATOMIC_RELAXED);
     int woke_from_off;
     int k;
 
@@ -1463,8 +1517,7 @@ static void spa_upmix_glide_tuning(struct spa_stereo_upmix *state, size_t frames
     state->_runtime._scene.amb_uncold = cur[12];
     state->_runtime._scene.place_commit = cur[13];
     state->_runtime._scene.height_gain =
-        (state->_height_req &&
-         state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512 &&
+        (state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512 &&
          state->config.output_channels == SPA_STEREO_UPMIX_MAX_OUTPUT_CHANNELS)
         ? (0.35f + 0.15f * cur[kIntenseMix]) : 0.0f;
 }
@@ -1574,6 +1627,15 @@ static inline float spa_upmix_finite_gain(const float *gain, size_t frame)
         const float g = gain[frame];
         return (g == g && g <= 1.0e6f && g >= -1.0e6f) ? g : 0.0f;
     }
+}
+
+enum { SPA_HEIGHT_RAMP_FRAMES = 960 }; /* 20 ms raised-cosine live toggle ramp at 48 kHz */
+
+static inline float spa_upmix_height_ramp_gain(uint32_t ramp)
+{
+    if (ramp == 0u) return 0.0f;
+    if (ramp >= SPA_HEIGHT_RAMP_FRAMES) return 1.0f;
+    return 0.5f * (1.0f - cosf(3.14159265358979323846f * (float)ramp * (1.0f / (float)SPA_HEIGHT_RAMP_FRAMES)));
 }
 
 static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
@@ -1735,10 +1797,10 @@ static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
         rt->_scene.centre_scale = cs;
     }
 
-    /* Apply live height toggle every block even when _tune_t has already landed. */
+    /* Keep height synthesis running so the output can fade in or out after the FIFO. */
+    const int ht_req = __atomic_load_n(&state->_height_req, __ATOMIC_RELAXED) != 0;
     rt->_scene.height_gain =
-        (state->_height_req &&
-         state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512 &&
+        (state->config.profile == SPA_UPMIX_PROFILE_CLEAR_512 &&
          state->config.output_channels == SPA_STEREO_UPMIX_MAX_OUTPUT_CHANNELS)
         ? (0.35f + 0.15f * state->_tune[kIntenseMix]) : 0.0f;
 
@@ -1780,6 +1842,7 @@ static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
 #endif
         }
     }
+    const float floor_ratio = spa_upmix_floor_ratio(state);
     pop = rt->_scene_fifo_count < frames ? rt->_scene_fifo_count : frames;
 
     for (frame = 0; frame < frames; frame++) {
@@ -1798,6 +1861,13 @@ static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
         dry[0] = state->_scene_input_scratch[frame * SPA_STEREO_UPMIX_INPUT_CHANNELS];
         dry[1] = state->_scene_input_scratch[frame * SPA_STEREO_UPMIX_INPUT_CHANNELS + 1];
         if (++rt->_dry_pos == SPA_SCENE_LATENCY_FRAMES) rt->_dry_pos = 0;
+        if (channels == SPA_STEREO_UPMIX_MAX_OUTPUT_CHANNELS && clean_matrix) {
+            if (ht_req) {
+                if (rt->_ht_ramp < SPA_HEIGHT_RAMP_FRAMES) rt->_ht_ramp++;
+            } else {
+                if (rt->_ht_ramp > 0u) rt->_ht_ramp--;
+            }
+        }
         if (frame < pop) {
             float rear_gain = 1.0f;
 
@@ -1815,8 +1885,9 @@ static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
             o[SPA_STEREO_UPMIX_CHANNEL_LS] = in[4] * rear_gain * 32768.0f;
             o[SPA_STEREO_UPMIX_CHANNEL_RS] = in[5] * rear_gain * 32768.0f;
             if (channels == SPA_STEREO_UPMIX_MAX_OUTPUT_CHANNELS) {
-                o[SPA_STEREO_UPMIX_CHANNEL_TFL] = in[6] * 32768.0f;
-                o[SPA_STEREO_UPMIX_CHANNEL_TFR] = in[7] * 32768.0f;
+                const float ht_g = spa_upmix_height_ramp_gain(rt->_ht_ramp) * 32768.0f;
+                o[SPA_STEREO_UPMIX_CHANNEL_TFL] = in[6] * ht_g;
+                o[SPA_STEREO_UPMIX_CHANNEL_TFR] = in[7] * ht_g;
             }
         }
         /* Level steering from the net's bass/drum posteriors (0/0 = from the
@@ -1838,8 +1909,15 @@ static void spa_scene_process(struct spa_stereo_upmix *state, size_t frames,
         o[SPA_STEREO_UPMIX_CHANNEL_C] *= front_gain;
         const float g_frame = spa_upmix_finite_gain(gain, frame);
         if (frame < pop)
-            spa_upmix_rear_floor(state, o, g_frame);
+            spa_upmix_rear_floor(state, o, g_frame, floor_ratio);
         spa_upmix_treble_shelf(state, o);
+        /* 30 ms smoothing, before dry crossfade and before all peak guards. */
+        for (i = 0; i < 4; ++i) {
+            float delta = state->trim_target[i] - state->trim[i];
+            state->trim[i] = spa_upmix_absf(delta) < 0.0001f
+                ? state->trim_target[i] : state->trim[i] + delta * 0.0006944f;
+            o[i] *= state->trim[i];
+        }
         w = state->_wet;
         if (w != target) {
             w = target > w ? (w + step < target ? w + step : target) : (w - step > target ? w - step : target);

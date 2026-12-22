@@ -1,40 +1,45 @@
 # mib2q-carplay 1.7
 
-**Unreleased.** You can now assign a CarPlay screen to each console button, launch
-iPhone apps from favorite buttons 1–8 and choose when turns appear on the cockpit and HUD.
-Cars with a Bang & Olufsen or Bose amplifier get Spatial Audio and UpMix.
+**Spatial Audio and UpMix come to cars with a Bang & Olufsen or Bose amplifier.** Siri and
+calls start faster on every car. You can choose the CarPlay screen each console button
+opens, launch iPhone apps from favorite buttons 1–8 and decide when turns appear on the
+cockpit and HUD.
 
-## Spatial Audio and UpMix
+## Spatial Audio, Dolby Atmos and UpMix
 
 With an external amplifier (Bang & Olufsen or Bose), Apple Music Spatial Audio plays in
-5.1. Stereo apps can be upmixed: open **Connection Manager → Options → CarPlay settings**
-and set **UpMix** to **Off**, **Normal** or **Intense** (default). **Sound → Sound effects →
-Sound processing** keeps separate settings for radio and media, CarPlay stereo and CarPlay 5.1.
-Reconnect the iPhone after changing **Spatial Audio**.
+discrete 5.1, and stereo apps such as Spotify play in surround through UpMix. A B&O J525
+with upstream's 5.1.2 amplifier firmware also plays Dolby Atmos through its height speakers.
+The firmware is not included.
 
-On a B&O J525 with the separate 5.1.2 upgrade, the Dolby badge beside **Spatial Audio**
-indicates that the MMI is configured for eight channels. The badge in Now Playing
-shows the current track format. See [Checking a unit](https://github.com/kamgurgul/mib2q-carplay/blob/master/docs/audio/README.md#checking-a-unit)
-for the amplifier and playback checks.
+- Open **CarPlay settings → Audio**. **Natural** is the new default UpMix preset. If you liked
+  the previous default, select **Intense**. **Normal** and **Off** are also available.
+- **Center level**, **Bass assist** and **Listening position** fine-tune the stereo UpMix.
+  Start with both trims at 0 and **All seats**.
+- **Volume matching** and **Peak protection** are off by default. Turn them on to even out
+  loud tracks and limit peaks in buffered music.
+- **Sound → Sound effects → Sound processing** keeps separate surround and height settings
+  for radio and media, CarPlay stereo, 5.1 and 5.1.2.
+- The Now Playing bar shows **2.0**, **5.1** or the Dolby badge for the current track.
+- Reconnect the iPhone after changing **Spatial Audio**.
 
-The installer checks the amplifier. For an external amplifier it patches the audio
-driver and saves a backup. Uninstall verifies both files before restoring the backup
-and leaves newer firmware files in place. Cars with the MMI's built-in amplifier
-keep stereo sound and the stock driver. The two settings are greyed out.
+On an upgraded J525, GEM's status page shows `AUDIO_AMP_MODE=external_512` and `output=8ch`
+during playback. See [Checking a unit](https://github.com/kamgurgul/mib2q-carplay/blob/master/docs/audio/README.md#checking-a-unit).
 
-## Faster Siri and calls, CarPlay remembered
+The installer detects the amplifier and sets up audio only for an external one. Uninstall
+restores stock audio. Cars with the MMI's built-in amplifier keep stock stereo sound, and
+the audio controls stay greyed out.
 
-On every car, Siri, navigation prompts and calls start sooner over CarPlay.
+## Faster Siri and calls
 
-If CarPlay was playing when you switched the car off, the MMI no longer starts the radio
-at the next start. It stays silent until the iPhone connects and CarPlay continues. Pick
-another source, or let CarPlay stop playing while the car is on, and the radio is
-remembered again. Using Android Auto does not set the CarPlay restart flag.
+On every car, Siri, navigation prompts and calls start sooner over CarPlay. If CarPlay was
+playing when you switched the car off, the MMI no longer starts the radio at the next start.
+It waits for the iPhone and CarPlay continues. Choose another source and the radio is
+remembered again.
 
 ## Console button shortcuts
 
-Open **Connection Manager → Options → CarPlay settings** and scroll to the individual
-key settings. **Console Keys Open CarPlay** enables all assignments.
+Open **CarPlay settings → Console keys** to choose what each button opens.
 
 | Button | Default |
 | --- | --- |
@@ -44,30 +49,48 @@ key settings. **Console Keys Open CarPlay** enables all assignments.
 | TEL | Phone |
 | RADIO | Now Playing |
 
-For example, set **MEDIA Key** to **Media App** to open your player's library and
-**RADIO Key** to **Off** to keep FM/DAB available. You can also assign **CarPlay Home**.
-MENU shortcuts work only when CarPlay is on screen.
+Other choices are **CarPlay Home** and **Media App**, which opens your player's library.
+Set **RADIO Key** to **Off** to keep FM/DAB a press away. A short press opens CarPlay. Hold
+for 600 ms to use the Audi function, or turn off **Hold Key for Car Function** to open
+CarPlay as soon as you press.
 
-With **Hold Key for Car Function** on by default, tap and release for CarPlay or hold
-for 600 ms for the Audi function. Turn it off to open CarPlay as soon as you press.
+## CarPlay apps on favorite buttons
 
-## Other changes
+In **CarPlay settings → Assign app to favorite button**, highlight an app and hold a favorite
+button from 1 to 8. If no apps appear, connect the iPhone and select **Refresh app list**.
+Some iPhones share their app list only with Enhanced Integration.
 
-- **Connection Manager → Options → CarPlay settings → Always Dark** requests night
-  mode on both CarPlay displays. Turn it off to follow the MMI again.
-- Built-in wireless CarPlay now sends live call states to the cockpit phone tab.
-- Navigation prompts keep CarPlay audio focus while an audiobook pauses. On external
-  amplifiers the prompts bypass the extra voice boost and may sound quieter.
+## Guidance preview
 
-- In **Assign App to Favorite**, highlight an app and hold a button from **1 to 8**.
-  If no apps appear, connect the iPhone and select **Refresh app list**. Check that
-  the iPhone allows Enhanced Integration.
-- Set **Guidance Maneuver Preview** to **Hidden** to hide distant turns. **Preview Timing**
-  lets you choose **Early**, **Medium** or **Late** for Hidden and Follow road modes.
-- When wireless CarPlay is active, USB takeover requires a matching address or a
-  matching, non-generic phone name. Use distinct names for iPhones that share the car.
-- Wireless startup, hotspot recovery and disconnect diagnostics have been updated.
-  Hardware MFi authentication is unchanged.
+Under **CarPlay settings → Route guidance**, set **Maneuver preview** to **Hidden** to keep
+distant turns off the cockpit and HUD, or to **Straight arrow** to show an arrow until you get
+closer. **Preview timing** (**Early**, **Medium** or **Late**) chooses when the next turn appears.
+
+## Also new
+
+- **Wireless CarPlay calls on the cockpit.** The Virtual Cockpit phone tab now shows calls
+  during built-in wireless CarPlay.
+- **Always Dark** under **CarPlay settings → Display and maps** keeps both CarPlay screens
+  in dark mode.
+- **Android Auto MMI DPI** ([#105](https://github.com/kamgurgul/mib2q-carplay/issues/105)):
+  **GEM → CarPlay-RGI → Android Auto map** cycles the main screen density from stock to
+  100–200 DPI. Reconnect the phone to apply.
+- **Quieter phone reminder.** With only wireless CarPlay or Android Auto active, the MMI
+  shows the phone reminder without the spoken alert.
+- **Reorganized menus.** CarPlay settings has seven categories, complete in 25 languages,
+  and shows the installed version at the bottom. The GEM menu has submenus.
+
+## Changes and fixes
+
+- **USB handover.** During wireless CarPlay, the MMI switches to USB only for the same
+  iPhone, recognized by its device address or a distinctive name. Give iPhones that share
+  the car distinct names. A second iPhone can now charge without taking over.
+- **Wireless.** More reliable reconnects after standby and hotspot resets. **Car Wi-Fi
+  Internet** waits briefly for the car's SIM on a cold start.
+- **Cockpit map day/night** ([#109](https://github.com/kamgurgul/mib2q-carplay/issues/109))
+  follows the MMI from the moment the map opens.
+- An audiobook paused by a navigation prompt resumes instead of handing over to the radio.
+- Contact names with emoji and long road names display cleanly on the cockpit.
 
 ## Install or update
 
@@ -81,8 +104,8 @@ for 600 ms for the Audi function. Turn it off to open CarPlay as soon as you pre
    the M.I.B. card.
 2. Disconnect the phone. Run **Green Engineering Menu → M.I.B. → Advanced Settings →
    Run Custom Script** to update the program and the CarPlay-RGI menu together.
-3. Check the installer messages for wireless support. Wait for
-   `DONE. mib2q-carplay 1.7 installed.` and reboot the head unit.
+3. Wait for `DONE. mib2q-carplay 1.7 installed.` and reboot the head unit.
 
-In-car validation is pending. See the [full 1.7 changelog](https://github.com/kamgurgul/mib2q-carplay/blob/master/docs/release/CHANGELOG-1.7.md)
-for preview distances, compatibility and test coverage.
+The new features pass the host tests. In-car testing is still pending, so please report
+what works and what doesn't. See the [full 1.7 changelog](https://github.com/kamgurgul/mib2q-carplay/blob/master/docs/release/CHANGELOG-1.7.md)
+for details, preview distances and compatibility.

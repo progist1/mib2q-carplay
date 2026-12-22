@@ -2,9 +2,7 @@
  * soundcheck.h — the bounded SoundCheck gain stage used by buffered CarPlay.
  *
  * MainLoudnessParameters follows the Pioneer receiver's recovered calculation.
- * The optional RMS fallback and sample-peak safety limiter are deliberately
- * separate policy switches and default off; neither is presented as Apple's
- * metadata nor as a true-peak limiter.
+ * Optional RMS matching and interpolated peak protection default off.
  */
 #ifndef SPA_SOUNDCHECK_H
 #define SPA_SOUNDCHECK_H
@@ -14,12 +12,14 @@
 
 enum {
     SPA_SOUNDCHECK_FALLBACK_OFF = 0,
-    SPA_SOUNDCHECK_FALLBACK_RMS = 1
+    SPA_SOUNDCHECK_FALLBACK_RMS = 1,
+    SPA_SOUNDCHECK_FALLBACK_MATCH = 2
 };
 
 enum {
     SPA_SOUNDCHECK_LIMITER_OFF = 0,
-    SPA_SOUNDCHECK_LIMITER_SAMPLE_PEAK = 1
+    SPA_SOUNDCHECK_LIMITER_SAMPLE_PEAK = 1,
+    SPA_SOUNDCHECK_LIMITER_INTERSAMPLE = 2
 };
 
 typedef struct {
@@ -48,6 +48,8 @@ typedef struct {
     float fallbackPower;
     uint64_t fallbackFrames;
     float limiterGain;
+    unsigned matchChannels, peakChannels;
+    float previous[7][8]; /* emitted tail for the eight-tap peak filter */
     uint64_t metadataUpdates;
     uint64_t metadataRejected;
     uint64_t legacyRecords;
@@ -55,6 +57,7 @@ typedef struct {
     uint64_t limitedFrames;
 } spa_soundcheck_state_t;
 
+void spa_soundcheck_set_options(spa_soundcheck_state_t *state, int match, int peak);
 void spa_soundcheck_default_config(spa_soundcheck_config_t *config);
 void spa_soundcheck_init(spa_soundcheck_state_t *state,
                          const spa_soundcheck_config_t *config,
@@ -75,8 +78,7 @@ int spa_soundcheck_update_main(spa_soundcheck_state_t *state,
 void spa_soundcheck_note_legacy(spa_soundcheck_state_t *state,
                                 size_t recordCount);
 
-/* Clear per-item metadata/fallback history without jumping the current gain.
- * The next valid item tuple ramps from the currently audible level. */
+/* Clear per-item history and ramp toward unity until a new tuple arrives. */
 void spa_soundcheck_discontinuity(spa_soundcheck_state_t *state);
 
 /* Feed the optional metadata-free RMS fallback without changing the samples.
@@ -115,7 +117,8 @@ void spa_soundcheck_process_s16(spa_soundcheck_state_t *state,
                                 int16_t *samples, size_t frames,
                                 unsigned channels);
 
-/* Optional final sample-peak guard, called after channel synthesis. */
+/* Optional final peak guard after channel synthesis. F32 also supports
+ * intersample estimation on up to eight channels. */
 void spa_soundcheck_limit_s16(spa_soundcheck_state_t *state,
                               int16_t *samples, size_t frames,
                               unsigned channels);

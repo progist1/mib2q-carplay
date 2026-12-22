@@ -10,6 +10,21 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL ($1): $2"; exit 1; }
 bash "$ROOT/scripts/build_gem_menu.sh" > /dev/null
 MOD=$ROOT/mods/menu_install_MoreIncredibleBash/mod
+awk '
+    /^screen / {
+        if (++pages == 1) {
+            if ($2 != "\"CarPlay-RGI\"" || $3 != "main") exit 1
+        } else if ($3 != "\"CarPlay-RGI\"" || !rows) exit 1
+        if (seen[$2]++) exit 1
+        rows = 0
+    }
+    /sys 1 0x0100/ {
+        if ((pages == 1) != ($NF ~ /\/status.sh"$/) || buttons[$NF]++) exit 1
+        rows++
+        total++
+    }
+    END { if (pages != 9 || total != 42 || !rows) exit 1 }
+' "$MOD/carplay_menu/mib2q-carplay.esd" || fail generator "GEM categories or actions"
 # QNX fs-dos cannot stat "."/".." inside FAT card folders: no recursive copy/find from the card.
 grep -nE '^[^#]*(cp -R|cp -r|find )' "$MOD/custom.sh" && { echo "FAIL: recursive copy from the card in menu_install"; exit 1; }
 shells=
@@ -77,9 +92,23 @@ for sh in $shells; do
     [ "$(cat "$T/app/carplay_touch_cursor_speed")" = 3 ] || fail "$sh" "touch_cursor_speed: junk value"
     # status page: read-only, from fake /tmp and /mnt/app/root files
     rm -rf "$T/st"
-    mkdir -p "$T/st/tmp" "$T/st/root"
+    mkdir -p "$T/st/tmp" "$T/st/root/hooks"
+    echo 'export AUDIO_AMP_MODE=external_512' > "$T/st/root/hooks/carplay_audio.env"
+    echo 'media=buffered input=5.1.2 output=8ch rate=48000Hz' > "$T/st/tmp/carplay_audio.status"
+    echo 2.3.4 > "$T/st/root/hooks/carplay.version"
     # Exercise the installed switch on a temporary filesystem without mounting the HU.
     sed -e "s|/mnt/app/root/|$T/st/root/|g" -e 's/^    mount -uw .*$/    :/' -e 's/; sync/; :/' -e 's/^        sync$/        :/' "$R" > "$T/toggle.sh"
+    grep -q '/aa_main_dpi.sh"' "$G/mib2q-carplay.esd" \
+        && grep -q 'run.sh aa_main_dpi$' "$G/scripts/carplay/aa_main_dpi.sh" || fail "$sh" "MMI DPI button"
+    echo 133 > "$T/st/root/aa_cluster.dpi"
+    for dpi in 100 120 140 160 180 200 stock; do
+        "$sh" "$T/toggle.sh" aa_main_dpi > "$T/out" || fail "$sh" "MMI DPI switch"
+        actual=$(cat "$T/st/root/aa_main.dpi" 2>/dev/null) || actual=stock
+        [ "$actual" = "$dpi" ] && [ "$(cat "$T/st/root/aa_cluster.dpi")" = 133 ] \
+            || fail "$sh" "MMI DPI expected $dpi, cockpit expected 133"
+        CP_TMP=$T/st/tmp CP_ROOT=$T/st/root "$sh" "$R" status > "$T/out"
+        grep -q "MMI DPI for next connection: $dpi$" "$T/out" || fail "$sh" "MMI DPI status"
+    done
     grep -q '/aa_audio_probe.sh"' "$G/mib2q-carplay.esd" \
         && grep -q 'run.sh aa_audio_probe$' "$G/scripts/carplay/aa_audio_probe.sh" \
         || fail "$sh" "missing audio probe button or dispatcher action"
@@ -108,7 +137,9 @@ for sh in $shells; do
     : > "$T/st/root/aa_cluster.keyframe_refocus_off"
     echo audi > "$T/st/root/cluster_map_source"
     CP_GEM_DIR=$G CP_TMP=$T/st/tmp CP_ROOT=$T/st/root "$sh" "$R" status > "$T/out" 2>&1; rc=$?
-    [ $rc -eq 0 ] && grep -q '^decoder=hardware' "$T/out" && grep -q 'no CarPlay cluster session' "$T/out" \
+    [ $rc -eq 0 ] && grep -Fxq 'mib2q-carplay version: 2.3.4' "$T/out" \
+        && grep -q 'AUDIO_AMP_MODE=external_512' "$T/out" && grep -q 'input=5.1.2 output=8ch' "$T/out" \
+        && grep -q '^decoder=hardware' "$T/out" && grep -q 'no CarPlay cluster session' "$T/out" \
         && grep -q 'audio probe ON for next connection' "$T/out" \
         && grep -q 'set: .*carplay_rgd_per_route' "$T/out" \
         && grep -q 'set: .*cluster_video.pause_hidden' "$T/out" \
@@ -116,9 +147,10 @@ for sh in $shells; do
         && grep -q 'set: .*aa_cluster.keyframe_refocus_off' "$T/out" \
         && grep -q '^cluster map choice (long roller press): Audi$' "$T/out" || { cat "$T/out"; fail "$sh" "status page rc=$rc"; }
     # No saved choice: the phone map, as the Java default.
-    rm -f "$T/st/root/cluster_map_source"
+    rm -f "$T/st/root/cluster_map_source" "$T/st/root/hooks/carplay.version"
     CP_GEM_DIR=$G CP_TMP=$T/st/tmp CP_ROOT=$T/st/root "$sh" "$R" status > "$T/out" 2>&1; rc=$?
-    [ $rc -eq 0 ] && grep -q '^cluster map choice (long roller press): phone$' "$T/out" \
+    [ $rc -eq 0 ] && grep -Fxq 'mib2q-carplay version: unknown' "$T/out" \
+        && grep -q '^cluster map choice (long roller press): phone$' "$T/out" \
         || { cat "$T/out"; fail "$sh" "status page default map rc=$rc"; }
     # 1.6: the 1.5 turn-card switch is gone (always on with route guidance, issue #56)
     [ ! -e "$G/scripts/carplay/aa_turncard.sh" ] || fail "$sh" "aa_turncard button still in the menu"

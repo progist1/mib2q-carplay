@@ -59,11 +59,26 @@
 #include <netinet/tcp.h>
 
 /* MMI "CarPlay settings" controls delivered over CarplayBus (127.0.0.1:19810):
- *   - upmix=<0..2> (enum spa_upmix_level), CMD_UPMIX (replayed on connect + live)
+ *   - upmix=<0..3> (enum spa_upmix_level), CMD_UPMIX (replayed on connect + live)
  *   - spatial=<0|1> (1 = allow discrete 5.1 APAC/PCM, 0 = force 2.0 stereo), CMD_SPATIAL
  * On cold start before the first AirPlay /info or stream, wait briefly (<=300 ms,
  * at most once) for Java's connect-time replay so /info never races the bus. */
-volatile int spa_upmix_level = SPA_UPMIX_LEVEL_INTENSE;
+volatile int spa_upmix_level = SPA_UPMIX_LEVEL_NATURAL;
+volatile unsigned spa_tuning = SPA_TUNE_NEUTRAL;
+volatile unsigned spa_diag_route, spa_diag_blocks, spa_diag_over, spa_diag_limited;
+
+static void spa_apply_trims(struct spa_stereo_upmix *state, unsigned tuning)
+{
+    spa_stereo_upmix_set_trims(state, tuning & 3u, (tuning >> 2) & 3u,
+                              (tuning >> 4) & 3u, tuning & SPA_TUNE_BOSE);
+}
+
+static void spa_diag_media(unsigned input, unsigned output, int buffered, int bypass)
+{
+    unsigned route = input | (output << 4) | (buffered ? 256u : 0u) | (bypass ? 512u : 0u);
+    __atomic_store_n(&spa_diag_route, route, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&spa_diag_blocks, 1u, __ATOMIC_RELEASE);
+}
 volatile int spa_spatial_enable = 1;
 volatile int spa_height_20 = 1;
 volatile int spa_height_51 = 0;
@@ -3329,6 +3344,7 @@ static void spa103_quantize_f32_to_s32_locked(const float *input,
                                               unsigned channels,
                                               size_t frames)
 {
+    unsigned overloads = 0;
     float reduction = spa103_render.railReduction;
     size_t frame;
 
@@ -3348,6 +3364,7 @@ static void spa103_quantize_f32_to_s32_locked(const float *input,
             if (av > peak) peak = av;
         }
         if (peak > 1.0f) {
+            ++overloads;
             keep /= peak;
             reduction = 1.0f - keep;
         }
@@ -3361,6 +3378,7 @@ static void spa103_quantize_f32_to_s32_locked(const float *input,
             if (reduction < 1.0e-5f) reduction = 0.0f;
         }
     }
+    if (overloads) __atomic_add_fetch(&spa_diag_over, overloads, __ATOMIC_RELAXED);
     spa103_render.railReduction = reduction;
 }
 
@@ -3396,8 +3414,11 @@ static void spa103_observe_extension_locked(const spa_apap_extension_t *ext)
             /* A new buffered item: the SCENE renderer's song memory fades
              * (stereo_upmix.h spa_stereo_upmix_scene_track_change; a no-op
              * for the other backends).  Same lock and thread as the render. */
-            if (spa103_render.haveLastTransitionId)
+            if (spa103_render.haveLastTransitionId) {
                 (void)spa_stereo_upmix_scene_track_change(&spa103_render.stereoUpmix);
+                spa_soundcheck_discontinuity(&spa103_render.soundCheck);
+                spa103_render.haveExtensionLoudness = 0;
+            }
             spa103_render.lastTransitionId = ext->transitionId;
             spa103_render.haveLastTransitionId = 1;
             STATE_TRACE("BUFFERED_TRANSITION",
@@ -3447,6 +3468,16 @@ static void spa103_observe_extension_locked(const spa_apap_extension_t *ext)
     }
 }
 
+static void spa103_limit_locked(float *pcm, size_t frames, unsigned channels)
+{
+    spa_soundcheck_state_t *sc = &spa103_render.soundCheck;
+    uint64_t before = sc->limitedFrames;
+    spa_soundcheck_limit_f32(sc, pcm, frames, channels);
+    if (sc->limitedFrames != before)
+        __atomic_add_fetch(&spa_diag_limited,
+                           (unsigned)(sc->limitedFrames - before), __ATOMIC_RELAXED);
+}
+
 /* Preserve the delayed tail before a transition to audio that bypasses the
  * upmixer. FLUSH/seek/teardown intentionally discard stale audio instead.
  * Caller holds render.lock; scratch and gain arrays hold at most MAX_FRAMES. */
@@ -3471,7 +3502,7 @@ static int spa103_upmix_drain_locked(float *renderedF32, int32_t *rendered,
             return -1;
         if (!direct)
             spa103_widen_f32(drain6, upCh, renderedF32, out, run);
-        spa_soundcheck_limit_f32(&spa103_render.soundCheck, renderedF32, run, out);
+        spa103_limit_locked(renderedF32, run, out);
         spa103_quantize_f32_to_s32_locked(renderedF32, rendered, out, run);
         spa103_ring_push_locked(rendered, run, packetSequence, packetRTP);
         spa103_render.framesIn += run;
@@ -3959,6 +3990,10 @@ static int spa103_render_frame(const uint8_t *packet, size_t length)
         /* Observe source PCM before channel synthesis.  In particular, an
          * optional metadata-free fallback must measure the stereo programme,
          * not a six-wide buffer containing synthesized/zero channels. */
+        unsigned tuning = __atomic_load_n(&spa_tuning, __ATOMIC_ACQUIRE);
+        spa_soundcheck_set_options(&spa103_render.soundCheck,
+                                   tuning & SPA_TUNE_MATCH, tuning & SPA_TUNE_PEAK);
+        spa_apply_trims(&spa103_render.stereoUpmix, tuning);
         spa_soundcheck_observe_f32(&spa103_render.soundCheck, decoded,
                                    frames, dch);
 
@@ -4297,8 +4332,8 @@ static int spa103_render_frame(const uint8_t *packet, size_t length)
             if (!soundCheckApplied)
                 spa_soundcheck_apply_f32(&spa103_render.soundCheck, renderedF32,
                                          run, out);
-            spa_soundcheck_limit_f32(&spa103_render.soundCheck, renderedF32,
-                                     run, out);
+            spa103_limit_locked(renderedF32, run, out);
+            spa_diag_media(dch, out, 1, 0);
             spa103_quantize_f32_to_s32_locked(renderedF32, rendered, out, run);
             spa103_pcm_stats_locked(rendered, run);
             spa103_ring_push_locked(rendered, run, packetSequence, packetRTP);
@@ -5100,6 +5135,7 @@ static int spa_rt_upmix_period_locked(const int16_t *buffer, size_t frames,
                                    __atomic_load_n(&spa_upmix_level, __ATOMIC_RELAXED));
         spa_stereo_upmix_set_height_enabled(&spa_rt_upmix.upmix,
                                             __atomic_load_n(&spa_height_20, __ATOMIC_RELAXED));
+        spa_apply_trims(&spa_rt_upmix.upmix, __atomic_load_n(&spa_tuning, __ATOMIC_ACQUIRE));
         upmixed = frames > 0;
         while (upmixed && done < frames) {
             static int32_t rt6[SPA_STEREO_UPMIX_MAX_FRAMES * SPA_PCM_5_1_CHANNELS];
@@ -5159,6 +5195,7 @@ static int spa_rt_upmix_period_locked(const int16_t *buffer, size_t frames,
                                 outputChannels);
     else
         spa_rt_upmix.upmixedPeriods++;
+    if (!allZero) spa_diag_media(sourceChannels, outputChannels, 0, spa_rt_upmix.guard.disabled);
     spa_rt_upmix.lastPeriodUpmixed = upmixed;
     return upmixed;
 }
@@ -6433,6 +6470,92 @@ static unsigned spa_audio_requested_output_channels(void)
            SPA_PCM_5_1_2_CHANNELS : SPA_PCM_5_1_CHANNELS;
 }
 
+/* ── QSA DCMD_PCM_SET_SAD_METADATA (0x8018fa01) ─────────────────────────────
+ *
+ * Verified byte-for-byte against deva-ctrl-qc.so pcm_devctl (0x3f8a8..0x3f908)
+ * and dio::CQNXSoundIF::createMetadata in MU1316 (0x4881c) and CN K1004
+ * (0x471e4).  deva stores these fields in [card + 0x2b31..0x2b44] and reads
+ * them during session_csd_setup_playback (prepare) and start to build the MOST
+ * TDM SAD header.  Without this devctl on cold buffered bootstrap (where stock
+ * CQNXSoundIF::createMetadata never runs), deva falls back to asad=0xfc (6ch)
+ * and bitrate=0, causing J525 5.1.2 (V850 0xC2806: ASAD&3==0 -> Bank 1) to
+ * drop discrete Height channels 6/7 (#189). */
+#define SPA_DCMD_PCM_SET_SAD_METADATA 0x8018fa01u
+
+typedef struct {
+    uint8_t  media_type;    /* +0x00 -> deva +0x2b31: 0 (Audio/PCM) */
+    uint8_t  asad;          /* +0x01 -> deva +0x2b32: 2ch=0xc0, 6ch=0xfc, 8ch=0xff */
+    uint8_t  cgms;          /* +0x02 -> deva +0x2b33: 0 */
+    uint8_t  codec_type;    /* +0x03 -> deva +0x2b34: 1 (LPCM) */
+    uint8_t  sample_width;  /* +0x04 -> deva +0x2b35: bits (24 = 0x18) */
+    uint8_t  pad0[3];       /* +0x05..+0x07 */
+    uint32_t sample_rate;   /* +0x08 -> deva +0x2b38: 48000 */
+    uint8_t  bits;          /* +0x0c -> deva +0x2b3c: bits (24 = 0x18) */
+    uint8_t  pad1[3];       /* +0x0d..+0x0f */
+    uint32_t bitrate;       /* +0x10 -> deva +0x2b44: channels * bits * sample_rate */
+    uint32_t pad2;          /* +0x14..+0x17 */
+} spa_sad_metadata_t;
+
+typedef char spa_sad_metadata_size_check[sizeof(spa_sad_metadata_t) == 24u ? 1 : -1];
+typedef int (*spa_devctl_t)(int, int, void *, size_t, int *);
+
+static uint8_t spa_sad_asad_for_channels(unsigned channels)
+{
+    /* Exact lookup table from stock libairplay.so (MU1316 0xa9ff0, K1004 0xa8f40). */
+    static const uint8_t kAsad[8] = {
+        0x20u, 0xc0u, 0xe0u, 0xccu, 0xecu, 0xfcu, 0xefu, 0xffu
+    };
+    if (channels >= 1u && channels <= 8u) return kAsad[channels - 1u];
+    return 0xffu;
+}
+
+static int spa_pcm_set_sad_metadata(snd_pcm_t *handle, unsigned channels,
+                                    unsigned bits, unsigned rate,
+                                    const char *reason)
+{
+    static int (*descriptor)(snd_pcm_t *, int);
+    static spa_devctl_t devctlFn;
+    spa_sad_metadata_t sad;
+    int fd, rc;
+
+    if (!handle || !channels || !bits || !rate) return -EINVAL;
+    if (!descriptor)
+        descriptor = (int (*)(snd_pcm_t *, int))dlsym(RTLD_NEXT, "snd_pcm_file_descriptor");
+    if (!devctlFn)
+        devctlFn = (spa_devctl_t)dlsym(RTLD_NEXT, "devctl");
+    if (!descriptor || !devctlFn) {
+        LOG_WARN(LOG_MODULE,
+                 "audio sink: SAD metadata skipped (%s): descriptor=%d devctl=%d",
+                 reason ? reason : "?", descriptor != 0, devctlFn != 0);
+        return -ENOSYS;
+    }
+
+    fd = descriptor(handle, SND_PCM_CHANNEL_PLAYBACK);
+    if (fd < 0) {
+        LOG_WARN(LOG_MODULE,
+                 "audio sink: SAD metadata skipped (%s): invalid playback fd=%d",
+                 reason ? reason : "?", fd);
+        return fd;
+    }
+
+    memset(&sad, 0, sizeof(sad));
+    sad.media_type = 0u;
+    sad.asad = spa_sad_asad_for_channels(channels);
+    sad.cgms = 0u;
+    sad.codec_type = 1u;
+    sad.sample_width = (uint8_t)bits;
+    sad.sample_rate = (uint32_t)rate;
+    sad.bits = (uint8_t)bits;
+    sad.bitrate = (uint32_t)(channels * bits * rate);
+
+    rc = devctlFn(fd, (int)SPA_DCMD_PCM_SET_SAD_METADATA, &sad, sizeof(sad), NULL);
+    LOG_WARN(LOG_MODULE,
+             "audio sink: SAD metadata (%s): %uch/%ubit/%uHz asad=0x%02x bitrate=0x%x fd=%d rc=%d",
+             reason ? reason : "?", channels, bits, rate,
+             (unsigned)sad.asad, (unsigned)sad.bitrate, fd, rc);
+    return rc;
+}
+
 /* ── dio::CQNXSoundIF::createMetadata ───────────────────────────────────────
  *
  * The SAD (speaker-allocation) header that rides beside the PCM on MOST is built here and
@@ -6458,14 +6581,20 @@ static void spa_adjust_create_metadata(const char *which, uint32_t *channels,
     uint32_t forcedCh = inCh, forcedBits = inBits;
 
     /* Params widening is limited to the tracked 48-kHz media sink. A global
-     * AUDIO_SPATIAL flag is not evidence that a 44.1-kHz AAC or voice device
-     * became PCM6. Its SAD must keep the actual stock geometry. */
+     * AUDIO_SPATIAL flag is not evidence that a 44.1-kHz AAC or mono voice/nav
+     * device became multichannel. Its SAD must keep the actual stock geometry.
+     * Note: a cold-bootstrapped buffered handle stores sourceChannels=6/8 until
+     * stock type-100 reclaims params; allow stereo inCh==2 during detached or
+     * SPA_PCM_RECLAIM_OPEN so stock never downgrades live 6ch/8ch SAD to 0xc0. */
     pthread_mutex_lock(&spa_pcm_sink.lock);
-    if(rate!=SPA_SR || !spa_pcm_sink.handle ||
-       spa_pcm_sink.paramsState!=SPA_PCM_PARAMS_READY ||
-       !spa_pcm_sink.expandedParams || spa_pcm_sink.outputChannels!=want ||
-       spa_pcm_sink.sourceChannels!=inCh)
-        want=0;
+    if (rate != SPA_SR || !spa_pcm_sink.handle ||
+        spa_pcm_sink.paramsState != SPA_PCM_PARAMS_READY ||
+        !spa_pcm_sink.expandedParams || spa_pcm_sink.outputChannels != want ||
+        !(spa_pcm_sink.sourceChannels == inCh ||
+          ((spa_pcm_sink.detached ||
+            spa_pcm_sink.reclaimStage == SPA_PCM_RECLAIM_OPEN) &&
+           inCh == 2u)))
+        want = 0;
     pthread_mutex_unlock(&spa_pcm_sink.lock);
 
     if (want) {
@@ -6705,6 +6834,10 @@ static int spa_pcm_sink_bootstrap_buffered(void)
     stage = "params";
     result = realParams(handle, &params);
     if (result != 0) goto fail;
+    /* Set MOST SAD metadata before prepare so deva's session_csd_setup_playback
+     * emits the true channel count (asad=0xff for 8ch / 0xfc for 6ch, bitrate)
+     * instead of falling back to its 6ch default asad=0xfc / bitrate=0 (#189). */
+    (void)spa_pcm_set_sad_metadata(handle, channels, 24u, SPA_SR, "cold_buffered");
     stage = "prepare";
     result = realPrepare(handle, SND_PCM_CHANNEL_PLAYBACK);
     if (result != 0) goto fail;
@@ -7329,7 +7462,11 @@ HOOK_EXPORT int snd_pcm_plugin_params(snd_pcm_t *handle, snd_pcm_channel_params_
         spa_pcm_sink.paramsState = result ? SPA_PCM_PARAMS_FAILED : SPA_PCM_PARAMS_READY;
     else result = -ECANCELED;
     pthread_mutex_unlock(&spa_pcm_sink.lock);
-    if (result == 0 && expanded) spa_rt_upmix_start(handle);
+    if (result == 0 && expanded) {
+        (void)spa_pcm_set_sad_metadata(handle, channels, 24u, SPA_SR,
+                                       "expanded_params");
+        spa_rt_upmix_start(handle);
+    }
     spa_pcm_io_unlock();
     STATE_TRACE("QSA_PARAMS_COMMIT", "result=%d expanded=%d channels=%u writable=%d",
                 result, expanded, channels, result == 0);
