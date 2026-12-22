@@ -17,6 +17,7 @@ public final class RouteInfoPresentationTest {
     private static final class Output implements InvocationHandler {
         String position, turnTo, signPost;
         int positionCalls, turnCalls, timeCalls, timeType;
+        boolean allowManeuverWrites;
 
         public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName();
@@ -30,6 +31,12 @@ public final class RouteInfoPresentationTest {
             } else if (name.equals("updateTimeToDestination")) {
                 timeType = ((Integer) args[0]).intValue();
                 timeCalls++;
+            } else if (allowManeuverWrites
+                    && (name.equals("updateManeuverDescriptor")
+                            || name.equals("updateExitView")
+                            || name.equals("updateDistanceToNextManeuver")
+                            || name.equals("updateManeuverState"))) {
+                /* Expected when update() clears maneuver state for a route without maneuvers. */
             } else {
                 throw new AssertionError("Unexpected BAP write: " + name);
             }
@@ -225,10 +232,14 @@ public final class RouteInfoPresentationTest {
         /* When ETA changes while infoPhase == 0 and road text is empty, update() must refresh FctID 19. */
         set(BAPBridge.class, bridge, "bapSessionStarted", Boolean.TRUE);
         set(BAPBridge.class, bridge, "routeTextPublished", Boolean.TRUE);
+        set(BAPBridge.class, bridge, "previewSeen", Boolean.TRUE);
         set(BAPBridge.class, bridge, "infoPhase", Integer.valueOf(0));
+        noRoad.routeState = 1;
         noRoad.etaSeconds = System.currentTimeMillis() / 1000L + 240;
         noRoad.dirtyMask = RouteGuidance.State.DIRTY_ETA;
-        bridge.update(noRoad);
+        output.allowManeuverWrites = true;
+        check("update() returns true on DIRTY_ETA", bridge.update(noRoad));
+        output.allowManeuverWrites = false;
         check(
                 "no road ETA updates on DIRTY_ETA",
                 output.position.startsWith("\u25CC ") && output.position.endsWith(" | 4 min"));
