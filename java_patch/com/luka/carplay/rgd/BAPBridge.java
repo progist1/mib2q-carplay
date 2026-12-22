@@ -1357,7 +1357,7 @@ public class BAPBridge {
                             | RouteGuidance.State.DIRTY_MANEUVER_LIST
                             | RouteGuidance.State.DIRTY_MANEUVER_ICON
                             | RouteGuidance.State.DIRTY_MANEUVER_COUNT;
-            if (infoPhase != 0) {
+            if (infoPhase != 0 || latchedPositionText.length() == 0) {
                 routeTextDirty |=
                         RouteGuidance.State.DIRTY_DIST_DEST
                                 | RouteGuidance.State.DIRTY_TIME_REMAINING

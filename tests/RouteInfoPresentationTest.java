@@ -136,12 +136,6 @@ public final class RouteInfoPresentationTest {
             state.currentRoad = null;
             equal("pending, not empty or fake arrow", "\u2026", render(bridge, output, state, small, 0).position);
             equal("unknown ETA and road", "\u2026", render(bridge, output, state, small, 1).position);
-            state.distRemainingValid = true;
-            state.distRemainingMeters = 12300;
-            state.timeRemainingValid = true;
-            state.timeRemainingSec = 900;
-            String etaFallback = render(bridge, output, state, small, 0).position;
-            check("no road falls back to ETA summary", !"\u2026".equals(etaFallback) && etaFallback.length() > 0);
             state = route();
             state.maneuverOrder = new int[0];
             equal(
@@ -222,6 +216,22 @@ public final class RouteInfoPresentationTest {
                 "next click restores quoted navigation",
                 "\u2039Exit 12: Main Street\u203A",
                 render(bridge, output, state, false, 0).position);
+        RouteGuidance.State noRoad = new RouteGuidance.State();
+        equal("no road small falls back to ETA", "\u25CC 37 min", render(bridge, output, noRoad, true, 0).position);
+        String noRoadFull = render(bridge, output, noRoad, false, 0).position;
+        check(
+                "no road full falls back to ETA",
+                noRoadFull.startsWith("\u25CC ") && noRoadFull.endsWith(" | 37 min"));
+        /* When ETA changes while infoPhase == 0 and road text is empty, update() must refresh FctID 19. */
+        set(BAPBridge.class, bridge, "bapSessionStarted", Boolean.TRUE);
+        set(BAPBridge.class, bridge, "routeTextPublished", Boolean.TRUE);
+        set(BAPBridge.class, bridge, "infoPhase", Integer.valueOf(0));
+        noRoad.etaSeconds = System.currentTimeMillis() / 1000L + 240;
+        noRoad.dirtyMask = RouteGuidance.State.DIRTY_ETA;
+        bridge.update(noRoad);
+        check(
+                "no road ETA updates on DIRTY_ETA",
+                output.position.startsWith("\u25CC ") && output.position.endsWith(" | 4 min"));
         set(BAPBridge.class, bridge, "lastEtaSeconds", Long.valueOf(-1));
         set(BAPBridge.class, bridge, "lastTimeRemainingSeconds", Long.valueOf(3900));
         set(
