@@ -34,7 +34,10 @@ public final class CarPlaySettings {
     /* Touchpad cursor (GEM "Touchpad cursor ON / OFF" and "Touchpad cursor speed"): the same
      * files as TouchCursorSettings; speed 0 very slow .. 3 fast, 2 (no file) normal. */
     public static final int TOUCH_CURSOR = 34, CURSOR_SPEED = 35;
-    public static final int COUNT = 36;
+    /* Virtual Cockpit 3D maneuver arrow/lanes overlay (maneuver_render). Off hides it in the VC
+     * while keeping all BAP maneuver data (arrow, distance, lanes) on the HUD. */
+    public static final int CLUSTER_ARROW = 36;
+    public static final int COUNT = 37;
     /* UpMix levels, the hook's SPA_UPMIX_LEVEL_*. */
     public static final int UPMIX_OFF = 0, UPMIX_NORMAL = 1, UPMIX_INTENSE = 2, UPMIX_NATURAL = 3;
     /* Frame rates offered: 30 (default, no file) or 60, the two Android Auto knows; the CarPlay
@@ -79,11 +82,12 @@ public final class CarPlaySettings {
         "root/carplay_match",
         "root/carplay_peak",
         "carplay_touch_cursor",
-        "carplay_touch_cursor_speed"
+        "carplay_touch_cursor_speed",
+        "root/carplay_cluster_arrow.off"
     };
     private static final int[] DEFAULTS = {
         1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_NATURAL, 0, 1, 1, 0, 0, 0,
-        0, 2
+        0, 2, 1
     };
     private static final String[] LAYOUTS = {"", "left", "top", "right"};
     private final File root, temporary;
@@ -126,7 +130,8 @@ public final class CarPlaySettings {
                 || key == WIRELESS
                 || key == CONSOLE_KEYS
                 || key == WIRELESS_AA
-                || key == SPATIAL;
+                || key == SPATIAL
+                || key == CLUSTER_ARROW;
     }
 
     /** Settings stored as a number in their file (absent or invalid = the default). */

@@ -51,6 +51,7 @@ public class BAPBridge {
 
     // Mode and timing share the settings worker's file format. Update only under the RouteGuidance monitor.
     private boolean followWhenFar, hideWhenFar, previewHidden, previewSeen;
+    private boolean clusterArrowEnabled = true;
     private int previewTiming;
     private static final int[] CITY_THRESHOLDS_M = {1500, 750, 350};
     private static final int[] HIGHWAY_THRESHOLDS_M = {3000, 2000, 1600};
@@ -66,6 +67,7 @@ public class BAPBridge {
         followWhenFar = mode == 1;
         hideWhenFar = mode == 2;
         previewTiming = settings.get(CarPlaySettings.PREVIEW_TIMING);
+        clusterArrowEnabled = settings.get(CarPlaySettings.CLUSTER_ARROW) != 0;
     }
 
     private static final int HIGHWAY_STEP_THRESHOLD_M = 2000;
@@ -407,7 +409,7 @@ public class BAPBridge {
         /* BAP confirmed emitted → push same state to renderer so HUD bar
          * flips at the same moment as VC.  Derive renderer level/mode from
          * the BAP parameters directly — no shared mutable, no race. */
-        if (rendererClient != null && customRendererStarted && !rendererManeuverPending) {
+        if (rendererClient != null && customRendererStarted && clusterArrowEnabled && !rendererManeuverPending) {
             try {
                 int crLevel = bargraphOn ? (bargraph * 16) / 100 : 0;
                 if (crLevel > 16) crLevel = 16;
@@ -1449,27 +1451,32 @@ public class BAPBridge {
 
                 // Lanes have their own active event and visibility, just as
                 // HUD FctID 24. They never refresh or transition the maneuver.
-                if (lastCrLaneGuidance == null || (dirty & laneRecomputeMask) != 0) {
-                    LaneGuidanceSnapshot lanes = rendererLaneGuidance(s, laneGuidanceVisible(s));
+                boolean showVcLanes = clusterArrowEnabled && laneGuidanceVisible(s);
+                if (lastCrLaneGuidance == null || !clusterArrowEnabled || (dirty & laneRecomputeMask) != 0) {
+                    LaneGuidanceSnapshot lanes = rendererLaneGuidance(s, showVcLanes);
                     if (!lanes.same(lastCrLaneGuidance)) {
                         boolean ok = rendererClient.sendLaneGuidance(lanes);
                         lastCrLaneGuidance = ok ? lanes : null;
                         noteRendererSendResult(ok);
                     }
                 }
-                /* Check if rendered maneuver actually changed */
-                boolean iconChanged = false;
-                if ((dirty & crIconMask) != 0) {
-                    if (maneuver != ManeuverPresentation.NONE) {
-                        iconChanged = updateRendererIfChanged(s, bargraphDenominatorM, maneuver);
+                if (!clusterArrowEnabled) {
+                    sendRendererHidden();
+                } else {
+                    /* Check if rendered maneuver actually changed */
+                    boolean iconChanged = false;
+                    if ((dirty & crIconMask) != 0 || lastCrIcon == RendererMapper.ICON_NONE) {
+                        if (maneuver != ManeuverPresentation.NONE) {
+                            iconChanged = updateRendererIfChanged(s, bargraphDenominatorM, maneuver);
+                        }
                     }
-                }
-                /* Maneuver packets carry initial progress. Replays and distance
-                 * deltas reuse the exact last HUD phase after identity is accepted. */
-                if (maneuver != ManeuverPresentation.NONE
-                        && !iconChanged
-                        && (approachChanged || (dirty & (crIconMask | RouteGuidance.State.DIRTY_DIST_MAN)) != 0)) {
-                    updateRendererProgress(s, bargraphDenominatorM);
+                    /* Maneuver packets carry initial progress. Replays and distance
+                     * deltas reuse the exact last HUD phase after identity is accepted. */
+                    if (maneuver != ManeuverPresentation.NONE
+                            && !iconChanged
+                            && (approachChanged || (dirty & (crIconMask | RouteGuidance.State.DIRTY_DIST_MAN)) != 0)) {
+                        updateRendererProgress(s, bargraphDenominatorM);
+                    }
                 }
             }
 
@@ -2205,10 +2212,12 @@ public class BAPBridge {
                 lastCrDrivingSide = -1;
                 lastCrVer = -1;
                 lastCrFollowStraight = false;
-                boolean sent = rendererClient.sendManeuver(RendererMapper.ICON_APPROACH, 0, 0, 0, null, 0, 0, 1);
+                int primeIcon = clusterArrowEnabled ? RendererMapper.ICON_APPROACH : RendererMapper.ICON_NONE;
+                boolean sent = rendererClient.sendManeuver(primeIcon, 0, 0, 0, null, 0, 0, 1);
                 noteRendererSendResult(sent);
                 rendererPrimed = sent;
                 primedConnectionGen = sent ? connectionGen : -1;
+                if (sent) lastCrIcon = primeIcon;
                 if (!sent) return false;
             }
             if (!rendererClient.isFrameReady()) return false;
@@ -2419,9 +2428,29 @@ public class BAPBridge {
         return ManeuverProgress.OFF;
     }
 
+    /** Keep displayable 98 transparent while keeping FRAME_READY and HUD BAP active. */
+    private synchronized void sendRendererHidden() {
+        if (rendererClient == null || !customRendererStarted) return;
+        if (lastCrIcon == RendererMapper.ICON_NONE) {
+            rendererManeuverPending = false;
+            return;
+        }
+        boolean sent = rendererClient.sendManeuver(RendererMapper.ICON_NONE, 0, 0, 0, null, 0, 0, 1);
+        noteRendererSendResult(sent);
+        if (sent) {
+            lastCrIcon = RendererMapper.ICON_NONE;
+            lastCrDirection = -99;
+            lastCrExitAngle = -9999;
+            lastCrDrivingSide = -1;
+            lastCrVer = -1;
+            lastCrFollowStraight = false;
+            rendererManeuverPending = false;
+        }
+    }
+
     /** Update progress without starting a maneuver transition. */
     private synchronized void updateRendererProgress(RouteGuidance.State s, int bargraphDenominatorM) {
-        if (rendererClient == null || !customRendererStarted || rendererManeuverPending) return;
+        if (rendererClient == null || !customRendererStarted || !clusterArrowEnabled || rendererManeuverPending) return;
         ManeuverProgress progress = rendererProgress(s, bargraphDenominatorM, false);
         if (progress != null)
             noteRendererSendResult(rendererClient.sendProgress(progress.level, progress.mode(), progress.state));

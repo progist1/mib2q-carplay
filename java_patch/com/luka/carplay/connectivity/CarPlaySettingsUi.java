@@ -90,7 +90,8 @@ public final class CarPlaySettingsUi {
         "match",
         "peak",
         "touch_cursor",
-        "cursor_speed"
+        "cursor_speed",
+        "cluster_arrow"
     };
     /* text offsets: title=0, label/hint pairs=1..30 (keys 0..14), choice labels=31..43, then
      * the label/hint pairs of later keys; labelOffset() finds a key's label by name. */
@@ -226,7 +227,9 @@ public final class CarPlaySettingsUi {
         "very_slow",
         "slow",
         "normal",
-        "fast"
+        "fast",
+        "cluster_arrow",
+        "cluster_arrow.hint"
     };
     private static final int[][] CHOICES = {
         null,
@@ -264,7 +267,8 @@ public final class CarPlaySettingsUi {
         null,
         null,
         null,
-        {textOffset("very_slow"), textOffset("slow"), textOffset("normal"), textOffset("fast")}
+        {textOffset("very_slow"), textOffset("slow"), textOffset("normal"), textOffset("fast")},
+        null
     };
     private static final Object pendingLock = new Object();
     private static final int[] pending = new int[CarPlaySettings.COUNT];
@@ -308,7 +312,8 @@ public final class CarPlaySettingsUi {
                     CarPlaySettings.GUIDANCE,
                     CarPlaySettings.CARDS,
                     CarPlaySettings.PREVIEW,
-                    CarPlaySettings.PREVIEW_TIMING
+                    CarPlaySettings.PREVIEW_TIMING,
+                    CarPlaySettings.CLUSTER_ARROW
                 }),
         new Category(
                 "wireless",
@@ -546,7 +551,9 @@ public final class CarPlaySettingsUi {
                     alwaysDark = value != 0;
                     CarPlayApp.refreshNightMode();
                 }
-                if (key == CarPlaySettings.PREVIEW || key == CarPlaySettings.PREVIEW_TIMING)
+                if (key == CarPlaySettings.PREVIEW
+                        || key == CarPlaySettings.PREVIEW_TIMING
+                        || key == CarPlaySettings.CLUSTER_ARROW)
                     com.luka.carplay.rgd.RouteGuidance.onPreviewSettingsChanged();
                 if (WirelessSettings.isWirelessKey(key)) WirelessSettings.onSettingsChanged();
                 if (key == CarPlaySettings.CONSOLE_KEYS) {
