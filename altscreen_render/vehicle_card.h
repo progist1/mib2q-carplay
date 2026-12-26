@@ -22,7 +22,7 @@
 #define VEHICLE_CARD_INSET 10
 #define VEHICLE_CARD_LABEL_GAP 8
 #define VEHICLE_CARD_RADIUS 10
-#define VEHICLE_CARD_ALPHA 240
+#define VEHICLE_CARD_ALPHA 238
 #define VEHICLE_CARD_MAX_CONSUMPTION_TENTHS 9999
 #define VEHICLE_CARD_UNAVAILABLE (-9999999)
 #define VEHICLE_CARD_BOTTOM 378
@@ -195,7 +195,8 @@ static void vehicle_card_text(unsigned char *pixels, const vehicle_card_layout_t
     }
 }
 
-static int vehicle_card_coverage(int x, int y, int width, int height) {
+static int vehicle_card_coverage(int x, int y, int width, int height, int rounded) {
+    if (!rounded) return 4;
     int dx = x < width / 2 ? x : width - 1 - x;
     int dy = y < height / 2 ? y : height - 1 - y;
     if (dx >= VEHICLE_CARD_RADIUS || dy >= VEHICLE_CARD_RADIUS) return 4;
@@ -327,9 +328,10 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
     int body_top = layout->header_pad;
     int body_h = height - body_top - (body_top > VEHICLE_CARD_PADDING ? 4 : VEHICLE_CARD_PADDING);
     int slot_h = layout->count > 0 ? body_h / layout->count : body_h;
+    int rounded = body_top <= VEHICLE_CARD_PADDING;
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
-            int alpha = (VEHICLE_CARD_ALPHA * vehicle_card_coverage(x, y, width, height) + 2) / 4;
+            int alpha = (VEHICLE_CARD_ALPHA * vehicle_card_coverage(x, y, width, height, rounded) + 2) / 4;
             int divider = 0;
             if (layout->count > 1 && x >= VEHICLE_CARD_INSET && x < width - VEHICLE_CARD_INSET) {
                 for (int r = 1; r < layout->count; r++) {
@@ -340,9 +342,9 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
                 }
             }
             unsigned char *pixel = pixels + 4 * (y * width + x);
-            pixel[0] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
-            pixel[1] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
-            pixel[2] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
+            pixel[0] = (unsigned char)((divider ? 74 : 34) * alpha / 255);
+            pixel[1] = (unsigned char)((divider ? 74 : 34) * alpha / 255);
+            pixel[2] = (unsigned char)((divider ? 74 : 34) * alpha / 255);
             pixel[3] = (unsigned char)alpha;
         }
     }
