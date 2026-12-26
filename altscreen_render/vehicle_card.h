@@ -55,6 +55,7 @@ typedef struct {
     int position;
     int decimal_comma;
     int gbx_alert; /* 0=normal/hidden, 1=cold (<50C), 2=hot (>110C) */
+    int gbx_temp_c; /* actual gearbox oil temperature in C or VEHICLE_CARD_UNAVAILABLE */
     int count;
     int fields[VEHICLE_CARD_MAX_ROWS];
     int units[VEHICLE_CARD_MAX_ROWS];
@@ -77,6 +78,7 @@ typedef struct {
     int width, height;
     int header_pad;
     int gbx_alert;
+    int gbx_temp_c;
     int count;
     vehicle_card_row_t rows[VEHICLE_CARD_MAX_ROWS];
 } vehicle_card_layout_t;
@@ -121,10 +123,12 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
     int flags = 0;
     memset(&card, 0, sizeof(card));
     if (!fgets(line, sizeof(line), file) || !strchr(line, '\n')) return 0;
-    int n = sscanf(line, "5 %lld %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &card.timestamp_ms, &card.position, &flags,
-                   &card.fields[0], &card.units[0], &card.values[0], &card.fields[1], &card.units[1], &card.values[1],
-                   &card.fields[2], &card.units[2], &card.values[2], &card.fields[3], &card.units[3], &card.values[3]);
-    if (n != 15 || !vehicle_card_fresh(&card, now_ms) || card.position < 1 || card.position > 4) return 0;
+    int n = sscanf(line, "5 %lld %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &card.timestamp_ms, &card.position,
+                   &flags, &card.fields[0], &card.units[0], &card.values[0], &card.fields[1], &card.units[1],
+                   &card.values[1], &card.fields[2], &card.units[2], &card.values[2], &card.fields[3], &card.units[3],
+                   &card.values[3], &card.gbx_temp_c);
+    if (n < 15 || !vehicle_card_fresh(&card, now_ms) || card.position < 1 || card.position > 4) return 0;
+    if (n < 16) card.gbx_temp_c = VEHICLE_CARD_UNAVAILABLE;
     card.decimal_comma = (flags >> 1) & 1;
     card.gbx_alert = (flags >> 2) & 3;
     /* Optional live preview override (/tmp/carplay_gbx_test: "cold", "hot", or "cycle"). */
@@ -133,12 +137,21 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
         char mode[16];
         mode[0] = '\0';
         if (fgets(mode, sizeof(mode), gt)) {
-            if (strncmp(mode, "cold", 4) == 0)
+            if (strncmp(mode, "cold", 4) == 0) {
                 card.gbx_alert = 1;
-            else if (strncmp(mode, "hot", 3) == 0)
+                card.gbx_temp_c = 38;
+            } else if (strncmp(mode, "hot", 3) == 0) {
                 card.gbx_alert = 2;
-            else if (strncmp(mode, "cycle", 5) == 0)
-                card.gbx_alert = ((now_ms / 2000LL) & 1) ? 2 : 1;
+                card.gbx_temp_c = 114;
+            } else if (strncmp(mode, "cycle", 5) == 0) {
+                if ((now_ms / 2000LL) & 1) {
+                    card.gbx_alert = 2;
+                    card.gbx_temp_c = 114;
+                } else {
+                    card.gbx_alert = 1;
+                    card.gbx_temp_c = 38;
+                }
+            }
         }
         fclose(gt);
     }
@@ -175,11 +188,32 @@ static void vehicle_card_read_rect(int *x, int *y, int *w, int *h) {
     fclose(f);
 }
 
+static int vehicle_card_next_cp(const char **p) {
+    unsigned char c = (unsigned char)**p;
+    if (c == 0) return 0;
+    (*p)++;
+    if (c < 0x80) return (int)c;
+    if ((c & 0xE0) == 0xC0 && (**p & 0xC0) == 0x80) {
+        unsigned char c2 = (unsigned char)**p;
+        (*p)++;
+        return ((c & 0x1F) << 6) | (c2 & 0x3F);
+    }
+    return '?';
+}
+
+static int vehicle_card_glyph_index(int cp) {
+    for (int i = 0; i < VEHICLE_FONT_GLYPH_COUNT; i++) {
+        if (vehicle_font_codepoints[i] == (unsigned short)cp) return i;
+    }
+    return -1;
+}
+
 static int vehicle_card_text_width(const char *text, int font) {
     int width = 0;
-    for (; *text; text++) {
-        const char *glyph = strchr(vehicle_font_chars, (unsigned char)*text);
-        if (glyph) width += vehicle_font_glyphs[font][glyph - vehicle_font_chars].advance;
+    int cp;
+    while ((cp = vehicle_card_next_cp(&text)) != 0) {
+        int index = vehicle_card_glyph_index(cp);
+        if (index >= 0) width += vehicle_font_glyphs[font][index].advance;
     }
     return width;
 }
@@ -202,10 +236,10 @@ static void vehicle_card_mask(unsigned char *pixels, const vehicle_card_layout_t
 
 static void vehicle_card_text(unsigned char *pixels, const vehicle_card_layout_t *layout, int x, int baseline,
                               const char *text, int font, int shade) {
-    for (; *text; text++) {
-        const char *glyph = strchr(vehicle_font_chars, (unsigned char)*text);
-        if (!glyph) continue;
-        int index = (int)(glyph - vehicle_font_chars);
+    int cp;
+    while ((cp = vehicle_card_next_cp(&text)) != 0) {
+        int index = vehicle_card_glyph_index(cp);
+        if (index < 0) continue;
         vehicle_card_mask(pixels, layout, x + vehicle_font_glyphs[font][index].left,
                           baseline + vehicle_font_glyphs[font][index].top, vehicle_font_glyphs[font][index].width,
                           vehicle_font_glyphs[font][index].height,
@@ -246,14 +280,14 @@ static const char *vehicle_card_format(int field, int unit, int value, int decim
                 else
                     snprintf(out, size, "%d", value / 10);
             }
-            return unit == 1 ? "mi" : "km";
+            return unit == 1 ? "mi" : "\xd0\xba\xd0\xbc";
         case CARD_ODOMETER:
         case CARD_RANGE:
             if (!missing) snprintf(out, size, "%d", value);
-            return unit == 1 ? "mi" : "km";
+            return unit == 1 ? "mi" : "\xd0\xba\xd0\xbc";
         case CARD_SPEED:
             if (!missing) snprintf(out, size, "%d", value);
-            return unit == 1 ? "mph" : "km/h";
+            return unit == 1 ? "mph" : "\xd0\xba\xd0\xbc/\xd1\x87";
         case CARD_FUEL: {
             const char *prefix = value < 0 ? "~" : "";
             int mag = value < 0 ? -value - 2 : value;
@@ -262,32 +296,32 @@ static const char *vehicle_card_format(int field, int unit, int value, int decim
                 return "gal";
             }
             if (!missing) snprintf(out, size, "%s%d", prefix, mag);
-            return "L";
+            return "\xd0\xbb";
         }
         case CARD_LONG_CONSUMPTION:
         case CARD_SHORT_CONSUMPTION:
             if (!missing) snprintf(out, size, "%d%c%d", value / 10, dec, value % 10);
             switch (unit) {
                 case 1:
-                    return "km/L";
+                    return "\xd0\xba\xd0\xbc/\xd0\xbb";
                 case 2:
                     return "mpg";
                 default:
-                    return "L/100";
+                    return "\xd0\xbb/100";
             }
         case CARD_OIL_LEVEL:
             if (!missing) snprintf(out, size, "%d/8", value);
             return "";
         case CARD_ETA_LEFT: {
-            static char rem_buf[16];
+            static char rem_buf[20];
             if (!missing) {
                 snprintf(out, size, "%02d:%02d", (value / 100) % 24, value % 100);
             }
             if (unit >= 0) {
                 if (unit >= 60)
-                    snprintf(rem_buf, sizeof(rem_buf), "%dh%02d", unit / 60, unit % 60);
+                    snprintf(rem_buf, sizeof(rem_buf), "%d\xd1\x87%02d", unit / 60, unit % 60);
                 else
-                    snprintf(rem_buf, sizeof(rem_buf), "%dm", unit);
+                    snprintf(rem_buf, sizeof(rem_buf), "%d\xd0\xbc", unit);
                 return rem_buf;
             }
             return "";
@@ -326,6 +360,7 @@ static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int
         vehicle_card_read_rect(&layout.x, &layout.y, &layout.width, &layout.height);
         layout.header_pad = VEHICLE_CARD_KDK_HEADER_PAD;
     layout.gbx_alert = card->gbx_alert;
+    layout.gbx_temp_c = card->gbx_temp_c;
     } else {
         layout.width = (content_width + 2 * VEHICLE_CARD_INSET + 3) & ~3;
         if (layout.width > surface_w - 40) layout.width = surface_w - 40;
@@ -357,50 +392,50 @@ static void vehicle_card_draw_gbx_badge(unsigned char *pixels, const vehicle_car
     if (layout->gbx_alert != 1 && layout->gbx_alert != 2) return;
     int cold = layout->gbx_alert == 1;
     int r = cold ? 82 : 255;
-    int g = cold ? 174 : 96;
-    int b = cold ? 255 : 58;
-    int cx = layout->width - 14;
+    int g = cold ? 182 : 96;
+    int b = cold ? 255 : 54;
     int cy = layout->header_pad / 2;
-    /* Crisp procedural 13x13 snowflake (cold) or warning triangle/thermometer dot (hot) in the KDK header strip. */
+    int right_x = layout->width - VEHICLE_CARD_INSET;
+    if (layout->gbx_temp_c != VEHICLE_CARD_UNAVAILABLE) {
+        char tbuf[16];
+        snprintf(tbuf, sizeof(tbuf), "%d\xc2\xb0" "C", layout->gbx_temp_c);
+        int tw = vehicle_card_text_width(tbuf, VEHICLE_FONT_SMALL);
+        vehicle_card_text(pixels, layout, right_x - tw, cy + 5, tbuf, VEHICLE_FONT_SMALL, 238);
+        right_x -= tw + 6;
+    }
+    /* Crisp 15x15 snowflake (cold) or warning triangle (hot), no text label. */
+    int cx = right_x - 8;
     if (cold) {
-        for (int i = -5; i <= 5; i++) {
-            vehicle_card_color_pixel(pixels, layout, cx + i, cy, r, g, b, 245);
-            vehicle_card_color_pixel(pixels, layout, cx, cy + i, r, g, b, 245);
-            if (i >= -4 && i <= 4) {
-                vehicle_card_color_pixel(pixels, layout, cx + i, cy + i, r, g, b, 220);
-                vehicle_card_color_pixel(pixels, layout, cx + i, cy - i, r, g, b, 220);
+        for (int i = -7; i <= 7; i++) {
+            vehicle_card_color_pixel(pixels, layout, cx + i, cy, r, g, b, 250);
+            vehicle_card_color_pixel(pixels, layout, cx, cy + i, r, g, b, 250);
+            if (i >= -5 && i <= 5) {
+                vehicle_card_color_pixel(pixels, layout, cx + i, cy + i, r, g, b, 230);
+                vehicle_card_color_pixel(pixels, layout, cx + i, cy - i, r, g, b, 230);
             }
         }
-        /* Tiny arrowheads at cardinal tips. */
-        vehicle_card_color_pixel(pixels, layout, cx - 1, cy - 4, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx + 1, cy - 4, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx - 1, cy + 4, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx + 1, cy + 4, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx - 4, cy - 1, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx - 4, cy + 1, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx + 4, cy - 1, r, g, b, 210);
-        vehicle_card_color_pixel(pixels, layout, cx + 4, cy + 1, r, g, b, 210);
+        /* Thickened centre & cardinal tips for easy glance reading. */
+        vehicle_card_color_pixel(pixels, layout, cx - 1, cy, r, g, b, 240);
+        vehicle_card_color_pixel(pixels, layout, cx + 1, cy, r, g, b, 240);
+        vehicle_card_color_pixel(pixels, layout, cx, cy - 1, r, g, b, 240);
+        vehicle_card_color_pixel(pixels, layout, cx, cy + 1, r, g, b, 240);
+        for (int k = -1; k <= 1; k += 2) {
+            vehicle_card_color_pixel(pixels, layout, cx + k, cy - 6, r, g, b, 230);
+            vehicle_card_color_pixel(pixels, layout, cx + k, cy + 6, r, g, b, 230);
+            vehicle_card_color_pixel(pixels, layout, cx - 6, cy + k, r, g, b, 230);
+            vehicle_card_color_pixel(pixels, layout, cx + 6, cy + k, r, g, b, 230);
+            vehicle_card_color_pixel(pixels, layout, cx + 2 * k, cy - 5, r, g, b, 210);
+            vehicle_card_color_pixel(pixels, layout, cx + 2 * k, cy + 5, r, g, b, 210);
+            vehicle_card_color_pixel(pixels, layout, cx - 5, cy + 2 * k, r, g, b, 210);
+            vehicle_card_color_pixel(pixels, layout, cx + 5, cy + 2 * k, r, g, b, 210);
+        }
     } else {
-        /* Crisp 11px-tall filled warning triangle with dark exclamation mark. */
-        for (int dy = -5; dy <= 5; dy++) {
-            int half = (dy + 5) * 6 / 10;
+        for (int dy = -7; dy <= 7; dy++) {
+            int half = (dy + 7) * 8 / 14;
             for (int dx = -half; dx <= half; dx++) {
-                int cut = (dx == 0 && (dy >= -2 && dy <= 1 || dy == 3));
-                if (!cut) vehicle_card_color_pixel(pixels, layout, cx + dx, cy + dy, r, g, b, 245);
+                int cut = (dx == 0 && ((dy >= -3 && dy <= 1) || dy == 4));
+                if (!cut) vehicle_card_color_pixel(pixels, layout, cx + dx, cy + dy, r, g, b, 250);
             }
-        }
-    }
-    /* Small crisp "GBX" micro-pill? Draw subtle thermometer stem + bulb on the left of the icon. */
-    int tx = cx - 12;
-    for (int dy = -5; dy <= 1; dy++) {
-        vehicle_card_color_pixel(pixels, layout, tx - 1, cy + dy, 210, 210, 210, 220);
-        vehicle_card_color_pixel(pixels, layout, tx + 1, cy + dy, 210, 210, 210, 220);
-        if (dy >= (cold ? 0 : -4)) vehicle_card_color_pixel(pixels, layout, tx, cy + dy, r, g, b, 240);
-    }
-    for (int dy = 2; dy <= 4; dy++) {
-        for (int dx = -2; dx <= 2; dx++) {
-            if (dx * dx + (dy - 3) * (dy - 3) <= 4)
-                vehicle_card_color_pixel(pixels, layout, tx + dx, cy + dy, r, g, b, 245);
         }
     }
 }

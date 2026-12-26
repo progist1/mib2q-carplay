@@ -268,6 +268,8 @@ public final class VehicleDataModule implements Module {
                         + " "
                         + "6 0 "
                         + od
+                        + " "
+                        + (gbx == Integer.MIN_VALUE ? CARD_UNAVAILABLE : gbx)
                         + "\n";
         java.io.File dst = new java.io.File(CARD_PATH);
         java.io.FileOutputStream out = null;
