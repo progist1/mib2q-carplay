@@ -22,7 +22,7 @@
 #define VEHICLE_CARD_INSET 10
 #define VEHICLE_CARD_LABEL_GAP 8
 #define VEHICLE_CARD_RADIUS 10
-#define VEHICLE_CARD_ALPHA 226
+#define VEHICLE_CARD_ALPHA 240
 #define VEHICLE_CARD_MAX_CONSUMPTION_TENTHS 9999
 #define VEHICLE_CARD_UNAVAILABLE (-9999999)
 #define VEHICLE_CARD_BOTTOM 378
@@ -340,9 +340,9 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
                 }
             }
             unsigned char *pixel = pixels + 4 * (y * width + x);
-            pixel[0] = (unsigned char)((divider ? 63 : 19) * alpha / 255);
-            pixel[1] = (unsigned char)((divider ? 67 : 24) * alpha / 255);
-            pixel[2] = (unsigned char)((divider ? 73 : 30) * alpha / 255);
+            pixel[0] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
+            pixel[1] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
+            pixel[2] = (unsigned char)((divider ? 56 : 18) * alpha / 255);
             pixel[3] = (unsigned char)alpha;
         }
     }

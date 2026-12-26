@@ -66,10 +66,15 @@ public final class VehicleDataModule implements Module {
             ATTR_BCSHORTTERMAVERAGECONSUMPTION1 = 11,
             ATTR_BCLONGTERMAVERAGECONSUMPTION1 = 14,
             ATTR_BCTANKLEVEL1 = 23,
+            ATTR_BCREFUELVOLUME1 = 25,
+            ATTR_BCCOMFORTPOWERCONSUMPTION = 62,
             ATTR_BCCOOLANTTEMPERATURE = 63,
             ATTR_BCOILTEMPERATUREVALUE = 64;
     private static final int ATTR_TANKINFO = 4, ATTR_REVERSEGEAR = 20, ATTR_VEHICLESTANDSTILL = 22;
-    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14, ATTR_OILLEVELDATA = 2;
+    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14,
+            ATTR_DYNAMICVEHICLEINFOMIDFREQUENT = 15,
+            ATTR_DYNAMICVEHICLEINFOSCR = 18,
+            ATTR_OILLEVELDATA = 2;
 
     /* hook/vehicle/vehicle_hook.h */
     static final int VALID_SPEED = 0x01, VALID_GEAR = 0x02, VALID_RANGE = 0x04, VALID_TEMP = 0x08, VALID_WARNING = 0x10;
@@ -100,7 +105,7 @@ public final class VehicleDataModule implements Module {
     private Binding kombi, general, dynamic;
     private boolean linkFailureLogged;
     private volatile boolean tempLogged;
-    private final long[] probeLastMs = new long[8];
+    private final long[] probeLastMs = new long[14];
 
     private void logProbe(int slot, String name, int valid, Object value) {
         long now = System.currentTimeMillis();
@@ -136,6 +141,8 @@ public final class VehicleDataModule implements Module {
                                     ATTR_BCSHORTTERMAVERAGECONSUMPTION1,
                                     ATTR_BCLONGTERMAVERAGECONSUMPTION1,
                                     ATTR_BCTANKLEVEL1,
+                                    ATTR_BCREFUELVOLUME1,
+                                    ATTR_BCCOMFORTPOWERCONSUMPTION,
                                     ATTR_BCCOOLANTTEMPERATURE,
                                     ATTR_BCOILTEMPERATUREVALUE
                                 });
@@ -152,7 +159,12 @@ public final class VehicleDataModule implements Module {
                                 DSICarVehicleStates.class,
                                 DSICarVehicleStatesListener.class,
                                 new DynamicListener(),
-                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT, ATTR_OILLEVELDATA});
+                                new int[] {
+                                    ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT,
+                                    ATTR_DYNAMICVEHICLEINFOMIDFREQUENT,
+                                    ATTR_DYNAMICVEHICLEINFOSCR,
+                                    ATTR_OILLEVELDATA
+                                });
             }
         } catch (Throwable t) {
             kombi = general = dynamic = null;
@@ -583,6 +595,14 @@ public final class VehicleDataModule implements Module {
         public void updateBCOilTemperatureValue(CarBCTemperature t, int valid) {
             logProbe(6, "oilTemp", valid, t);
         }
+
+        public void updateBCRefuelVolume1(org.dsi.ifc.carkombi.BCRefuelVolume r, int valid) {
+            logProbe(8, "refuelVolume1", valid, r);
+        }
+
+        public void updateBCComfortPowerConsumption(org.dsi.ifc.carkombi.BCComfortPowerConsumption c, int valid) {
+            logProbe(9, "comfortPower", valid, c);
+        }
     }
 
     private final class GeneralListener extends GeneralVehicleStatesListenerBase {
@@ -617,6 +637,28 @@ public final class VehicleDataModule implements Module {
                 speedCms = speedToCms(s.speedValue, s.speedUnit);
                 speedAt = System.currentTimeMillis();
             }
+            logProbe(
+                    10,
+                    "dynHigh",
+                    valid,
+                    "rpm="
+                            + d.engineSpeed
+                            + " pwr="
+                            + d.currentOutputPower
+                            + " trq="
+                            + d.currentTorque
+                            + " boostAbs="
+                            + d.absChargingAirPressure
+                            + " boostRel="
+                            + d.relChargingAirPressure
+                            + " accelPos="
+                            + d.acceleratorPosition
+                            + " awdTrq="
+                            + d.allWheelDriveTorque
+                            + " ax="
+                            + d.longitudinalAcceleration
+                            + " ay="
+                            + d.lateralAcceleration);
         }
 
         public void asyncException(int errorCode, String errorString, int requestType) {}
@@ -626,9 +668,36 @@ public final class VehicleDataModule implements Module {
 
         public void updateDynamicVehicleInfoMidFrequentViewOptions(DynamicVehicleInfoMidFrequentViewOptions o, int v) {}
 
-        public void updateDynamicVehicleInfoMidFrequent(DynamicVehicleInfoMidFrequent d, int v) {}
+        public void updateDynamicVehicleInfoMidFrequent(DynamicVehicleInfoMidFrequent d, int v) {
+            logProbe(
+                    11,
+                    "dynMid",
+                    v,
+                    d == null
+                            ? "null"
+                            : ("battV="
+                                    + d.batteryVoltage
+                                    + " gbxOilT="
+                                    + d.gearboxOilTemperature
+                                    + " gear="
+                                    + d.currentGear
+                                    + " recGear="
+                                    + d.recommendedGear
+                                    + " brake="
+                                    + d.driverIsBraking
+                                    + " tp="
+                                    + d.tirePressureFrontLeft
+                                    + "/"
+                                    + d.tirePressureFrontRight
+                                    + "/"
+                                    + d.tirePressureRearLeft
+                                    + "/"
+                                    + d.tirePressureRearRight));
+        }
 
-        public void updateDynamicVehicleInfoSCR(DynamicVehicleInfoSCR d, int v) {}
+        public void updateDynamicVehicleInfoSCR(DynamicVehicleInfoSCR d, int v) {
+            logProbe(12, "dynSCR", v, d);
+        }
 
         public void updateDrvSchoolSystem(boolean on, int v) {}
 
