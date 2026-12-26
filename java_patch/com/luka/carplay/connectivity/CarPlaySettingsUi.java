@@ -448,6 +448,11 @@ public final class CarPlaySettingsUi {
     }
 
     private static volatile boolean consoleKeysEnabled = settings.get(CarPlaySettings.CONSOLE_KEYS) != 0;
+    private static volatile boolean clusterArrowEnabled = settings.get(CarPlaySettings.CLUSTER_ARROW) != 0;
+
+    public static boolean isClusterArrowEnabled() {
+        return clusterArrowEnabled;
+    }
     private static volatile int[] actions = readActions();
 
     private static int[] readActions() {
@@ -550,6 +555,10 @@ public final class CarPlaySettingsUi {
                 if (key == CarPlaySettings.ALWAYS_DARK) {
                     alwaysDark = value != 0;
                     CarPlayApp.refreshNightMode();
+                }
+                if (key == CarPlaySettings.CLUSTER_ARROW) {
+                    clusterArrowEnabled = value != 0;
+                    com.luka.carplay.cluster.ClusterLayerController.reapply();
                 }
                 if (key == CarPlaySettings.PREVIEW
                         || key == CarPlaySettings.PREVIEW_TIMING

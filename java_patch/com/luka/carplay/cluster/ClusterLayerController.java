@@ -379,7 +379,8 @@ public final class ClusterLayerController {
          * by -476 in Sport singlescreen was measured on the car to break a view that stock keeps
          * correct.  The offset is logged below for diagnosis, never applied. */
         boolean navActive = com.luka.carplay.core.ScreenModule.isNavActive();
-        int carplayOpacity = carplayOwnsCluster && navActive ? permittedOpacity : 0;
+        boolean clusterArrow = com.luka.carplay.connectivity.CarPlaySettingsUi.isClusterArrowEnabled();
+        int carplayOpacity = carplayOwnsCluster && navActive && clusterArrow ? permittedOpacity : 0;
         /* Plane 99 (CarPlay map video) replaces the stock map planes 33/58 in ctx
          * 81/82, so it takes the stock map origin AND the small-stage offset stock
          * applies to those planes. Its visibility follows the VIDEO, not navActive:
