@@ -171,7 +171,19 @@ public class GatedCombiService implements CombiBAPServiceNavi {
                 });
     }
 
+    private static volatile String lastStockStreet = "";
+
+    public static String getLastStockStreet() {
+        return lastStockStreet;
+    }
+
     public synchronized void updateCurrentPositionInfo(final String street) {
+        String s = street == null ? "" : street.trim();
+        if (s.equalsIgnoreCase("offroad") || s.length() == 0) {
+            lastStockStreet = "";
+        } else {
+            lastStockStreet = s;
+        }
         publish(
                 19,
                 new Value() {

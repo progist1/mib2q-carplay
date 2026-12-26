@@ -1600,7 +1600,12 @@ public class BAPBridge {
             after = positionSuffix;
         }
         if (text.length() == 0 && infoPhase == 0) {
-            text = smallScreen ? buildShortSummary() : buildTripSummary();
+            String stockStreet = GatedCombiService.getLastStockStreet();
+            if (stockStreet.length() > 0) {
+                text = stockStreet;
+            } else {
+                text = smallScreen ? buildShortSummary() : buildTripSummary();
+            }
             before = "";
             after = "";
         }
