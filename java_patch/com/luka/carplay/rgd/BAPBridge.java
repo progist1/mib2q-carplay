@@ -107,6 +107,23 @@ public class BAPBridge {
      * waiting for another iOS RGI delta. */
     private long lastEtaSeconds = -1L;
     private long lastTimeRemainingSeconds = -1L;
+    private static volatile long publishedArrivalSeconds = -1L;
+    private static volatile long publishedRemainingSeconds = -1L;
+    private static volatile long publishedRemainingAtMs = -1L;
+
+    public static long getPublishedArrivalSeconds() {
+        return publishedArrivalSeconds;
+    }
+
+    public static long getPublishedRemainingSeconds() {
+        long rem = publishedRemainingSeconds;
+        long at = publishedRemainingAtMs;
+        if (rem < 0L || at < 0L) return -1L;
+        long elapsed = (System.currentTimeMillis() - at) / 1000L;
+        if (elapsed < 0L) elapsed = 0L;
+        rem -= elapsed;
+        return rem < 0L ? 0L : rem;
+    }
     private long lastTimeRemainingSampleSeconds = -1L;
     private int lastDistanceToDestinationM = -1;
 
@@ -749,6 +766,9 @@ public class BAPBridge {
             infoPhase = 0;
             lastEtaSeconds = -1L;
             lastTimeRemainingSeconds = -1L;
+            publishedArrivalSeconds = -1L;
+            publishedRemainingSeconds = -1L;
+            publishedRemainingAtMs = -1L;
             lastTimeRemainingSampleSeconds = -1L;
             lastDistanceToDestinationM = -1;
             lastFirstManeuverIdx = -1;
@@ -1021,6 +1041,9 @@ public class BAPBridge {
             infoPhase = 0;
             lastEtaSeconds = -1L;
             lastTimeRemainingSeconds = -1L;
+            publishedArrivalSeconds = -1L;
+            publishedRemainingSeconds = -1L;
+            publishedRemainingAtMs = -1L;
             lastTimeRemainingSampleSeconds = -1L;
             lastDistanceToDestinationM = -1;
 
@@ -1675,6 +1698,7 @@ public class BAPBridge {
         if (s == null) return;
         if ((dirty & RouteGuidance.State.DIRTY_ETA) != 0) {
             lastEtaSeconds = s.etaSeconds;
+            publishedArrivalSeconds = s.etaSeconds;
         }
         if ((dirty & RouteGuidance.State.DIRTY_TIME_REMAINING) != 0) {
             // Preserve source-sample age across retries, reconnect and info-mode
@@ -1683,6 +1707,8 @@ public class BAPBridge {
                 s.timeRemainingSampleSeconds = getUtcMillis() / 1000L;
             lastTimeRemainingSeconds = s.timeRemainingSeconds;
             lastTimeRemainingSampleSeconds = s.timeRemainingSampleSeconds;
+            publishedRemainingSeconds = s.timeRemainingSeconds;
+            publishedRemainingAtMs = System.currentTimeMillis();
         }
         if ((dirty & RouteGuidance.State.DIRTY_DIST_DEST) != 0) {
             lastDistanceToDestinationM = s.distDestM;

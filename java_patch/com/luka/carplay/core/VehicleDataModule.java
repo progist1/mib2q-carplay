@@ -236,25 +236,42 @@ public final class VehicleDataModule implements Module {
             removeVehicleCard();
             return;
         }
-        int sc, fl, rg, od;
+        int sc, fl, od;
         synchronized (state) {
             sc = shortConsTenths;
             fl = tankLiters;
-            rg = rangeKmTotal >= 0 ? rangeKmTotal : (rangeKm1 >= 0 ? rangeKm1 : CARD_UNAVAILABLE);
             od = odoKm;
+        }
+        int etaHhMm = CARD_UNAVAILABLE;
+        int remMin = -1;
+        long arrSec = com.luka.carplay.rgd.BAPBridge.getPublishedArrivalSeconds();
+        long remSec = com.luka.carplay.rgd.BAPBridge.getPublishedRemainingSeconds();
+        long nowSec = now / 1000L;
+        if (remSec < 0L && arrSec >= 0L) remSec = arrSec > nowSec ? arrSec - nowSec : 0L;
+        if (arrSec < 0L && remSec >= 0L) arrSec = nowSec + remSec;
+        if (arrSec >= 0L) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTime(new java.util.Date(arrSec * 1000L));
+            etaHhMm = cal.get(java.util.Calendar.HOUR_OF_DAY) * 100 + cal.get(java.util.Calendar.MINUTE);
+        }
+        if (remSec >= 0L) {
+            long m = (remSec + 59L) / 60L;
+            remMin = m > 1439L ? 1439 : (int) m;
         }
         String line =
                 "5 "
                         + now
                         + " 4 0 "
+                        + "13 "
+                        + remMin
+                        + " "
+                        + etaHhMm
+                        + " "
                         + "11 0 "
                         + sc
                         + " "
                         + "9 0 "
                         + fl
-                        + " "
-                        + "7 0 "
-                        + rg
                         + " "
                         + "6 0 "
                         + od

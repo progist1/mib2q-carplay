@@ -45,7 +45,8 @@ enum {
     CARD_FUEL = 9,
     CARD_LONG_CONSUMPTION = 10,
     CARD_SHORT_CONSUMPTION = 11,
-    CARD_OIL_LEVEL = 12
+    CARD_OIL_LEVEL = 12,
+    CARD_ETA_LEFT = 13
 };
 
 typedef struct {
@@ -99,6 +100,8 @@ static int vehicle_card_valid_field(int field, int unit, int value) {
             return (unit == 0 || unit == 1) && (missing || (value >= -1001 && value <= 999 && value != -1));
         case CARD_OIL_LEVEL:
             return unit == 0 && (missing || (value >= 0 && value <= 8));
+        case CARD_ETA_LEFT:
+            return unit >= -1 && unit <= 1439 && (missing || (value >= 0 && value <= 2359));
         default:
             return 0;
     }
@@ -255,6 +258,20 @@ static const char *vehicle_card_format(int field, int unit, int value, int decim
         case CARD_OIL_LEVEL:
             if (!missing) snprintf(out, size, "%d/8", value);
             return "";
+        case CARD_ETA_LEFT: {
+            static char rem_buf[16];
+            if (!missing) {
+                snprintf(out, size, "%02d:%02d", (value / 100) % 24, value % 100);
+            }
+            if (unit >= 0) {
+                if (unit >= 60)
+                    snprintf(rem_buf, sizeof(rem_buf), "%dh%02d", unit / 60, unit % 60);
+                else
+                    snprintf(rem_buf, sizeof(rem_buf), "%dm", unit);
+                return rem_buf;
+            }
+            return "";
+        }
         default:
             out[0] = '\0';
             return "";
@@ -262,8 +279,8 @@ static const char *vehicle_card_format(int field, int unit, int value, int decim
 }
 
 static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int surface_w) {
-    static const char *const labels[CARD_OIL_LEVEL + 1] = {
-        NULL, NULL, NULL, NULL, NULL, "TRIP", "ODO", "RNG", NULL, NULL, "AVG2", "AVG", "OIL"
+    static const char *const labels[CARD_ETA_LEFT + 1] = {
+        NULL, NULL, NULL, NULL, NULL, "TRIP", "ODO", "RNG", NULL, NULL, "AVG2", "AVG", "OIL", "ETA"
     };
     vehicle_card_layout_t layout;
     int content_width = 0;
