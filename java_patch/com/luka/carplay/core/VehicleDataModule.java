@@ -84,6 +84,15 @@ public final class VehicleDataModule implements Module {
     private int rangeKmTotal = -1, rangeKm1 = -1;
     private int tempDc = Integer.MIN_VALUE;
     private int fuelWarning = -1;
+    private int shortConsTenths = -9999999;
+    private int longConsTenths = -9999999;
+    private int tankLiters = -9999999;
+    private int odoKm = -9999999;
+    private int oilLevelVal = -9999999;
+    private long nextCardMs;
+    private static final String CARD_PATH = "/tmp/carplay_vehicle_card";
+    private static final String CARD_TMP_PATH = "/tmp/carplay_vehicle_card.tmp";
+    private static final int CARD_UNAVAILABLE = -9999999;
 
     /* Built in start(), never in the constructor: CarPlayApp creates every module in its static
      * initializer, and a class that fails to link there (2026-10-10: a stock adapter missing at
@@ -197,6 +206,76 @@ public final class VehicleDataModule implements Module {
             rangeKm1 = -1;
             tempDc = Integer.MIN_VALUE;
             fuelWarning = -1;
+            shortConsTenths = CARD_UNAVAILABLE;
+            longConsTenths = CARD_UNAVAILABLE;
+            tankLiters = CARD_UNAVAILABLE;
+            odoKm = CARD_UNAVAILABLE;
+            oilLevelVal = CARD_UNAVAILABLE;
+        }
+        removeVehicleCard();
+    }
+
+    private void removeVehicleCard() {
+        try {
+            java.io.File f = new java.io.File(CARD_PATH);
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void publishVehicleCard(long now) {
+        boolean show = false;
+        try {
+            show =
+                    ScreenModule.isConnected()
+                            && ScreenModule.isNavActive()
+                            && !com.luka.carplay.connectivity.CarPlaySettingsUi.isClusterArrowEnabled();
+        } catch (Throwable ignored) {
+        }
+        if (!show) {
+            removeVehicleCard();
+            return;
+        }
+        int sc, fl, rg, od;
+        synchronized (state) {
+            sc = shortConsTenths;
+            fl = tankLiters;
+            rg = rangeKmTotal >= 0 ? rangeKmTotal : (rangeKm1 >= 0 ? rangeKm1 : CARD_UNAVAILABLE);
+            od = odoKm;
+        }
+        String line =
+                "5 "
+                        + now
+                        + " 4 0 "
+                        + "11 0 "
+                        + sc
+                        + " "
+                        + "9 0 "
+                        + fl
+                        + " "
+                        + "7 0 "
+                        + rg
+                        + " "
+                        + "6 0 "
+                        + od
+                        + "\n";
+        java.io.File tmp = new java.io.File(CARD_TMP_PATH);
+        java.io.File dst = new java.io.File(CARD_PATH);
+        java.io.FileOutputStream out = null;
+        try {
+            out = new java.io.FileOutputStream(tmp);
+            out.write(line.getBytes("ISO-8859-1"));
+            out.close();
+            out = null;
+            tmp.renameTo(dst);
+        } catch (Throwable ignored) {
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
@@ -211,6 +290,10 @@ public final class VehicleDataModule implements Module {
             }
             if (!running) return;
             long now = System.currentTimeMillis();
+            if (now >= nextCardMs || now < nextCardMs - 5000L) {
+                nextCardMs = now + 1000L;
+                publishVehicleCard(now);
+            }
             byte[] p = snapshot(now);
             /* Log what is valid when that changes, else once a minute (speed cm/s, range km, 0.1 C). */
             if (p[1] != loggedValid || now >= nextLog || now < nextLog - 60000L) {
@@ -428,18 +511,47 @@ public final class VehicleDataModule implements Module {
         }
 
         public void updateBCTotalDistance(CarBCDistance d, int valid) {
+            synchronized (state) {
+                odoKm =
+                        valid == ATTR_VALID && d != null && d.distanceValueState == BC_VALID
+                                ? distanceToKm(d.distanceValue, d.distanceUnit)
+                                : CARD_UNAVAILABLE;
+            }
             logProbe(1, "totalDistance", valid, d);
         }
 
         public void updateBCShortTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            synchronized (state) {
+                if (valid == ATTR_VALID && c != null && c.state == BC_VALID && c.consumptionValue >= 0.0f) {
+                    int t = Math.round(c.consumptionValue * 10.0f);
+                    shortConsTenths = t <= 9999 ? t : CARD_UNAVAILABLE;
+                } else {
+                    shortConsTenths = CARD_UNAVAILABLE;
+                }
+            }
             logProbe(2, "shortTermAvgConsumption1", valid, c);
         }
 
         public void updateBCLongTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            synchronized (state) {
+                if (valid == ATTR_VALID && c != null && c.state == BC_VALID && c.consumptionValue >= 0.0f) {
+                    int t = Math.round(c.consumptionValue * 10.0f);
+                    longConsTenths = t <= 9999 ? t : CARD_UNAVAILABLE;
+                } else {
+                    longConsTenths = CARD_UNAVAILABLE;
+                }
+            }
             logProbe(3, "longTermAvgConsumption1", valid, c);
         }
 
         public void updateBCTankLevel1(org.dsi.ifc.carkombi.BCTankLevel t, int valid) {
+            synchronized (state) {
+                if (valid == ATTR_VALID && t != null && t.state == BC_VALID && t.tankLevelValue >= 0) {
+                    tankLiters = t.tankLevelValue <= 999 ? t.tankLevelValue : CARD_UNAVAILABLE;
+                } else {
+                    tankLiters = CARD_UNAVAILABLE;
+                }
+            }
             logProbe(4, "tankLevel1", valid, t);
         }
 
@@ -504,6 +616,9 @@ public final class VehicleDataModule implements Module {
         public void updateKeyViewOption(CarViewOption o, int v) {}
 
         public void updateOilLevelData(OilLevelData d, int v) {
+            synchronized (state) {
+                oilLevelVal = (v == ATTR_VALID && d != null && d.level >= 0 && d.level <= 8) ? d.level : CARD_UNAVAILABLE;
+            }
             logProbe(7, "oilLevel", v, d);
         }
 

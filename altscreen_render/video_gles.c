@@ -9,10 +9,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef PLATFORM_QNX
 
 #include <GLES2/gl2.h>
+#include "vehicle_card.h"
 
 #ifndef GL_UNPACK_ROW_LENGTH
 #define GL_UNPACK_ROW_LENGTH 0x0CF2
@@ -28,7 +30,34 @@ struct altr_gles {
     size_t packYcap, packUcap, packVcap;
     GLint aPos, aTex, uY, uU, uV, uLuma, uChroma;
     int matrix_cs, matrix_full;   /* matrix last loaded, -1 = none */
+    /* Optional vehicle data card overlay (drawn in the same pass over video). */
+    GLuint card_prog;
+    GLuint card_tex;
+    GLint card_uTex;
+    int card_w, card_h, card_x, card_y;
+    int card_visible;
+    long long card_poll_ms;
+    char card_last_raw[192];
+    uint8_t *card_buf;
+    size_t card_cap;
 };
+
+static const char *CARD_FS = "precision mediump float;\n"
+                             "varying vec2 vTex;\n"
+                             "uniform sampler2D uTex;\n"
+                             "void main(){ gl_FragColor=texture2D(uTex,vTex); }\n";
+
+static long long mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
+static long long wall_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
 
 static const char *VS = "attribute vec2 aPos;\n"
                         "attribute vec2 aTex;\n"
@@ -123,6 +152,29 @@ altr_gles_t *altr_gles_create(int surface_w, int surface_h) {
     g->texU = mktex();
     g->texV = mktex();
     {
+        GLuint cvs = compile(GL_VERTEX_SHADER, VS);
+        GLuint cfs = compile(GL_FRAGMENT_SHADER, CARD_FS);
+        if (cvs && cfs) {
+            g->card_prog = glCreateProgram();
+            glAttachShader(g->card_prog, cvs);
+            glAttachShader(g->card_prog, cfs);
+            glBindAttribLocation(g->card_prog, 0, "aPos");
+            glBindAttribLocation(g->card_prog, 1, "aTex");
+            glLinkProgram(g->card_prog);
+            glDeleteShader(cvs);
+            glDeleteShader(cfs);
+            GLint cok = 0;
+            glGetProgramiv(g->card_prog, GL_LINK_STATUS, &cok);
+            if (!cok) {
+                glDeleteProgram(g->card_prog);
+                g->card_prog = 0;
+            } else {
+                g->card_uTex = glGetUniformLocation(g->card_prog, "uTex");
+                g->card_tex = mktex();
+            }
+        }
+    }
+    {
         const char *ext = (const char *)glGetString(GL_EXTENSIONS);
         g->unpack_row = ext && strstr(ext, "GL_EXT_unpack_subimage") != NULL;
     }
@@ -213,6 +265,69 @@ int altr_gles_draw(altr_gles_t *g, const altr_frame_t *f) {
     glVertexAttribPointer(g->aTex, 2, GL_FLOAT, GL_FALSE, 0, tex);
     glEnableVertexAttribArray(g->aTex);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    if (g->card_prog && g->card_tex) {
+        long long now_mono = mono_ms();
+        if (now_mono - g->card_poll_ms >= 250 || g->card_poll_ms == 0) {
+            g->card_poll_ms = now_mono;
+            FILE *cf = fopen(VEHICLE_CARD_PATH, "r");
+            if (!cf) {
+                g->card_visible = 0;
+                g->card_last_raw[0] = '\0';
+            } else {
+                char raw[192];
+                vehicle_card_t card;
+                raw[0] = '\0';
+                if (fgets(raw, sizeof(raw), cf)) {
+                    fseek(cf, 0, SEEK_SET);
+                    if (vehicle_card_read(cf, wall_ms(), &card)) {
+                        if (strcmp(raw, g->card_last_raw) != 0 || !g->card_visible) {
+                            vehicle_card_layout_t lay = vehicle_card_layout(&card, g->sw);
+                            size_t need = (size_t)lay.width * (size_t)lay.height * 4u;
+                            if (ensure_pack(&g->card_buf, &g->card_cap, need) == 0) {
+                                memset(g->card_buf, 0, need);
+                                vehicle_card_raster(g->card_buf, &lay);
+                                glActiveTexture(GL_TEXTURE0);
+                                glBindTexture(GL_TEXTURE_2D, g->card_tex);
+                                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, lay.width, lay.height, 0, GL_RGBA,
+                                             GL_UNSIGNED_BYTE, g->card_buf);
+                                g->card_x = lay.x;
+                                g->card_y = lay.y;
+                                g->card_w = lay.width;
+                                g->card_h = lay.height;
+                                g->card_visible = 1;
+                                strncpy(g->card_last_raw, raw, sizeof(g->card_last_raw) - 1);
+                                g->card_last_raw[sizeof(g->card_last_raw) - 1] = '\0';
+                            }
+                        }
+                    } else {
+                        g->card_visible = 0;
+                    }
+                } else {
+                    g->card_visible = 0;
+                }
+                fclose(cf);
+            }
+        }
+        if (g->card_visible && g->card_w > 0 && g->card_h > 0 && g->sw > 0 && g->sh > 0) {
+            float x0 = (2.0f * g->card_x / g->sw) - 1.0f;
+            float x1 = (2.0f * (g->card_x + g->card_w) / g->sw) - 1.0f;
+            float y1 = 1.0f - (2.0f * g->card_y / g->sh);
+            float y0 = 1.0f - (2.0f * (g->card_y + g->card_h) / g->sh);
+            GLfloat cpos[] = {x0, y0, x1, y0, x0, y1, x1, y1};
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glUseProgram(g->card_prog);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, g->card_tex);
+            glUniform1i(g->card_uTex, 0);
+            glVertexAttribPointer(g->aPos, 2, GL_FLOAT, GL_FALSE, 0, cpos);
+            glVertexAttribPointer(g->aTex, 2, GL_FLOAT, GL_FALSE, 0, tex);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+        }
+    }
     return 0;
 }
 
@@ -245,7 +360,10 @@ void altr_gles_destroy(altr_gles_t *g) {
     if (g->texY) glDeleteTextures(1, &g->texY);
     if (g->texU) glDeleteTextures(1, &g->texU);
     if (g->texV) glDeleteTextures(1, &g->texV);
+    if (g->card_tex) glDeleteTextures(1, &g->card_tex);
+    if (g->card_prog) glDeleteProgram(g->card_prog);
     if (g->prog) glDeleteProgram(g->prog);
+    free(g->card_buf);
     free(g->packY);
     free(g->packU);
     free(g->packV);
