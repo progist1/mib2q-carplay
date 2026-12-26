@@ -61,8 +61,15 @@ public final class VehicleDataModule implements Module {
 
     /* CarConstants / stock attribute ids. */
     private static final int ATTR_BCCURRENTRANGE1 = 8, ATTR_BCOUTSIDETEMPERATURE = 65, ATTR_BCTOTALCURRENTRANGE = 69;
+    private static final int ATTR_BCCURRENTCONSUMPTION1 = 6,
+            ATTR_BCTOTALDISTANCE = 10,
+            ATTR_BCSHORTTERMAVERAGECONSUMPTION1 = 11,
+            ATTR_BCLONGTERMAVERAGECONSUMPTION1 = 14,
+            ATTR_BCTANKLEVEL1 = 23,
+            ATTR_BCCOOLANTTEMPERATURE = 63,
+            ATTR_BCOILTEMPERATUREVALUE = 64;
     private static final int ATTR_TANKINFO = 4, ATTR_REVERSEGEAR = 20, ATTR_VEHICLESTANDSTILL = 22;
-    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14;
+    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14, ATTR_OILLEVELDATA = 2;
 
     /* hook/vehicle/vehicle_hook.h */
     static final int VALID_SPEED = 0x01, VALID_GEAR = 0x02, VALID_RANGE = 0x04, VALID_TEMP = 0x08, VALID_WARNING = 0x10;
@@ -85,6 +92,14 @@ public final class VehicleDataModule implements Module {
     private Binding kombi, general, dynamic;
     private boolean linkFailureLogged;
     private volatile boolean tempLogged;
+    private final long[] probeLastMs = new long[8];
+
+    private void logProbe(int slot, String name, int valid, Object value) {
+        long now = System.currentTimeMillis();
+        if (probeLastMs[slot] != 0L && (now - probeLastMs[slot]) < 10000L) return;
+        probeLastMs[slot] = now;
+        Log.i(TAG, "probe " + name + ": valid=" + valid + " " + value);
+    }
 
     private Thread sender;
     private volatile boolean running;
@@ -104,7 +119,18 @@ public final class VehicleDataModule implements Module {
                                 DSICarKombi.class,
                                 DSICarKombiListener.class,
                                 new KombiListener(),
-                                new int[] {ATTR_BCCURRENTRANGE1, ATTR_BCOUTSIDETEMPERATURE, ATTR_BCTOTALCURRENTRANGE});
+                                new int[] {
+                                    ATTR_BCCURRENTRANGE1,
+                                    ATTR_BCOUTSIDETEMPERATURE,
+                                    ATTR_BCTOTALCURRENTRANGE,
+                                    ATTR_BCCURRENTCONSUMPTION1,
+                                    ATTR_BCTOTALDISTANCE,
+                                    ATTR_BCSHORTTERMAVERAGECONSUMPTION1,
+                                    ATTR_BCLONGTERMAVERAGECONSUMPTION1,
+                                    ATTR_BCTANKLEVEL1,
+                                    ATTR_BCCOOLANTTEMPERATURE,
+                                    ATTR_BCOILTEMPERATUREVALUE
+                                });
                 general =
                         new Binding(
                                 "DSIGeneralVehicleStates",
@@ -118,7 +144,7 @@ public final class VehicleDataModule implements Module {
                                 DSICarVehicleStates.class,
                                 DSICarVehicleStatesListener.class,
                                 new DynamicListener(),
-                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT});
+                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT, ATTR_OILLEVELDATA});
             }
         } catch (Throwable t) {
             kombi = general = dynamic = null;
@@ -396,6 +422,34 @@ public final class VehicleDataModule implements Module {
                 Log.i(TAG, "outside temperature from DSI: valid=" + valid + " " + t);
             }
         }
+
+        public void updateBCCurrentConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            logProbe(0, "currentConsumption1", valid, c);
+        }
+
+        public void updateBCTotalDistance(CarBCDistance d, int valid) {
+            logProbe(1, "totalDistance", valid, d);
+        }
+
+        public void updateBCShortTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            logProbe(2, "shortTermAvgConsumption1", valid, c);
+        }
+
+        public void updateBCLongTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            logProbe(3, "longTermAvgConsumption1", valid, c);
+        }
+
+        public void updateBCTankLevel1(org.dsi.ifc.carkombi.BCTankLevel t, int valid) {
+            logProbe(4, "tankLevel1", valid, t);
+        }
+
+        public void updateBCCoolantTemperature(CarBCTemperature t, int valid) {
+            logProbe(5, "coolantTemp", valid, t);
+        }
+
+        public void updateBCOilTemperatureValue(CarBCTemperature t, int valid) {
+            logProbe(6, "oilTemp", valid, t);
+        }
     }
 
     private final class GeneralListener extends GeneralVehicleStatesListenerBase {
@@ -449,7 +503,9 @@ public final class VehicleDataModule implements Module {
 
         public void updateKeyViewOption(CarViewOption o, int v) {}
 
-        public void updateOilLevelData(OilLevelData d, int v) {}
+        public void updateOilLevelData(OilLevelData d, int v) {
+            logProbe(7, "oilLevel", v, d);
+        }
 
         public void updateOilLevelViewOption(CarViewOption o, int v) {}
 
