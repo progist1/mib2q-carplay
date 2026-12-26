@@ -61,20 +61,11 @@ public final class VehicleDataModule implements Module {
 
     /* CarConstants / stock attribute ids. */
     private static final int ATTR_BCCURRENTRANGE1 = 8, ATTR_BCOUTSIDETEMPERATURE = 65, ATTR_BCTOTALCURRENTRANGE = 69;
-    private static final int ATTR_BCCURRENTCONSUMPTION1 = 6,
-            ATTR_BCTOTALDISTANCE = 10,
+    private static final int ATTR_BCTOTALDISTANCE = 10,
             ATTR_BCSHORTTERMAVERAGECONSUMPTION1 = 11,
-            ATTR_BCLONGTERMAVERAGECONSUMPTION1 = 14,
-            ATTR_BCTANKLEVEL1 = 23,
-            ATTR_BCREFUELVOLUME1 = 25,
-            ATTR_BCCOMFORTPOWERCONSUMPTION = 62,
-            ATTR_BCCOOLANTTEMPERATURE = 63,
-            ATTR_BCOILTEMPERATUREVALUE = 64;
+            ATTR_BCTANKLEVEL1 = 23;
     private static final int ATTR_TANKINFO = 4, ATTR_REVERSEGEAR = 20, ATTR_VEHICLESTANDSTILL = 22;
-    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14,
-            ATTR_DYNAMICVEHICLEINFOMIDFREQUENT = 15,
-            ATTR_DYNAMICVEHICLEINFOSCR = 18,
-            ATTR_OILLEVELDATA = 2;
+    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14, ATTR_DYNAMICVEHICLEINFOMIDFREQUENT = 15;
 
     /* hook/vehicle/vehicle_hook.h */
     static final int VALID_SPEED = 0x01, VALID_GEAR = 0x02, VALID_RANGE = 0x04, VALID_TEMP = 0x08, VALID_WARNING = 0x10;
@@ -90,13 +81,14 @@ public final class VehicleDataModule implements Module {
     private int tempDc = Integer.MIN_VALUE;
     private int fuelWarning = -1;
     private int shortConsTenths = -9999999;
-    private int longConsTenths = -9999999;
     private int tankLiters = -9999999;
     private int odoKm = -9999999;
-    private int oilLevelVal = -9999999;
+    private int gbxOilTempC = Integer.MIN_VALUE;
     private long nextCardMs;
     private static final String CARD_PATH = "/tmp/carplay_vehicle_card";
     private static final int CARD_UNAVAILABLE = -9999999;
+    private static final int GBX_COLD_C = 50;
+    private static final int GBX_HOT_C = 110;
 
     /* Built in start(), never in the constructor: CarPlayApp creates every module in its static
      * initializer, and a class that fails to link there (2026-10-10: a stock adapter missing at
@@ -105,14 +97,6 @@ public final class VehicleDataModule implements Module {
     private Binding kombi, general, dynamic;
     private boolean linkFailureLogged;
     private volatile boolean tempLogged;
-    private final long[] probeLastMs = new long[14];
-
-    private void logProbe(int slot, String name, int valid, Object value) {
-        long now = System.currentTimeMillis();
-        if (probeLastMs[slot] != 0L && (now - probeLastMs[slot]) < 10000L) return;
-        probeLastMs[slot] = now;
-        Log.i(TAG, "probe " + name + ": valid=" + valid + " " + value);
-    }
 
     private Thread sender;
     private volatile boolean running;
@@ -136,15 +120,9 @@ public final class VehicleDataModule implements Module {
                                     ATTR_BCCURRENTRANGE1,
                                     ATTR_BCOUTSIDETEMPERATURE,
                                     ATTR_BCTOTALCURRENTRANGE,
-                                    ATTR_BCCURRENTCONSUMPTION1,
                                     ATTR_BCTOTALDISTANCE,
                                     ATTR_BCSHORTTERMAVERAGECONSUMPTION1,
-                                    ATTR_BCLONGTERMAVERAGECONSUMPTION1,
-                                    ATTR_BCTANKLEVEL1,
-                                    ATTR_BCREFUELVOLUME1,
-                                    ATTR_BCCOMFORTPOWERCONSUMPTION,
-                                    ATTR_BCCOOLANTTEMPERATURE,
-                                    ATTR_BCOILTEMPERATUREVALUE
+                                    ATTR_BCTANKLEVEL1
                                 });
                 general =
                         new Binding(
@@ -159,12 +137,7 @@ public final class VehicleDataModule implements Module {
                                 DSICarVehicleStates.class,
                                 DSICarVehicleStatesListener.class,
                                 new DynamicListener(),
-                                new int[] {
-                                    ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT,
-                                    ATTR_DYNAMICVEHICLEINFOMIDFREQUENT,
-                                    ATTR_DYNAMICVEHICLEINFOSCR,
-                                    ATTR_OILLEVELDATA
-                                });
+                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT, ATTR_DYNAMICVEHICLEINFOMIDFREQUENT});
             }
         } catch (Throwable t) {
             kombi = general = dynamic = null;
@@ -218,10 +191,9 @@ public final class VehicleDataModule implements Module {
             tempDc = Integer.MIN_VALUE;
             fuelWarning = -1;
             shortConsTenths = CARD_UNAVAILABLE;
-            longConsTenths = CARD_UNAVAILABLE;
             tankLiters = CARD_UNAVAILABLE;
             odoKm = CARD_UNAVAILABLE;
-            oilLevelVal = CARD_UNAVAILABLE;
+            gbxOilTempC = Integer.MIN_VALUE;
         }
         removeVehicleCard();
     }
@@ -247,12 +219,19 @@ public final class VehicleDataModule implements Module {
             removeVehicleCard();
             return;
         }
-        int sc, fl, od;
+        int sc, fl, od, gbx;
         synchronized (state) {
             sc = shortConsTenths;
             fl = tankLiters;
             od = odoKm;
+            gbx = gbxOilTempC;
         }
+        int gbxFlag = 0;
+        if (gbx != Integer.MIN_VALUE) {
+            if (gbx < GBX_COLD_C) gbxFlag = 1;
+            else if (gbx > GBX_HOT_C) gbxFlag = 2;
+        }
+        int flags = (gbxFlag & 3) << 2;
         int etaHhMm = CARD_UNAVAILABLE;
         int remMin = -1;
         long arrSec = com.luka.carplay.rgd.BAPBridge.getPublishedArrivalSeconds();
@@ -273,7 +252,9 @@ public final class VehicleDataModule implements Module {
         String line =
                 "5 "
                         + now
-                        + " 4 0 "
+                        + " 4 "
+                        + flags
+                        + " "
                         + "13 "
                         + remMin
                         + " "
@@ -539,10 +520,6 @@ public final class VehicleDataModule implements Module {
             }
         }
 
-        public void updateBCCurrentConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
-            logProbe(0, "currentConsumption1", valid, c);
-        }
-
         public void updateBCTotalDistance(CarBCDistance d, int valid) {
             synchronized (state) {
                 odoKm =
@@ -550,7 +527,6 @@ public final class VehicleDataModule implements Module {
                                 ? odoToKm(d.distanceValue, d.distanceUnit)
                                 : CARD_UNAVAILABLE;
             }
-            logProbe(1, "totalDistance", valid, d);
         }
 
         public void updateBCShortTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
@@ -562,19 +538,6 @@ public final class VehicleDataModule implements Module {
                     shortConsTenths = CARD_UNAVAILABLE;
                 }
             }
-            logProbe(2, "shortTermAvgConsumption1", valid, c);
-        }
-
-        public void updateBCLongTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
-            synchronized (state) {
-                if (valid == ATTR_VALID && c != null && c.state == BC_VALID && c.consumptionValue >= 0.0f) {
-                    int t = Math.round(c.consumptionValue * 10.0f);
-                    longConsTenths = t <= 9999 ? t : CARD_UNAVAILABLE;
-                } else {
-                    longConsTenths = CARD_UNAVAILABLE;
-                }
-            }
-            logProbe(3, "longTermAvgConsumption1", valid, c);
         }
 
         public void updateBCTankLevel1(org.dsi.ifc.carkombi.BCTankLevel t, int valid) {
@@ -585,23 +548,6 @@ public final class VehicleDataModule implements Module {
                     tankLiters = CARD_UNAVAILABLE;
                 }
             }
-            logProbe(4, "tankLevel1", valid, t);
-        }
-
-        public void updateBCCoolantTemperature(CarBCTemperature t, int valid) {
-            logProbe(5, "coolantTemp", valid, t);
-        }
-
-        public void updateBCOilTemperatureValue(CarBCTemperature t, int valid) {
-            logProbe(6, "oilTemp", valid, t);
-        }
-
-        public void updateBCRefuelVolume1(org.dsi.ifc.carkombi.BCRefuelVolume r, int valid) {
-            logProbe(8, "refuelVolume1", valid, r);
-        }
-
-        public void updateBCComfortPowerConsumption(org.dsi.ifc.carkombi.BCComfortPowerConsumption c, int valid) {
-            logProbe(9, "comfortPower", valid, c);
         }
     }
 
@@ -637,28 +583,6 @@ public final class VehicleDataModule implements Module {
                 speedCms = speedToCms(s.speedValue, s.speedUnit);
                 speedAt = System.currentTimeMillis();
             }
-            logProbe(
-                    10,
-                    "dynHigh",
-                    valid,
-                    "rpm="
-                            + d.engineSpeed
-                            + " pwr="
-                            + d.currentOutputPower
-                            + " trq="
-                            + d.currentTorque
-                            + " boostAbs="
-                            + d.absChargingAirPressure
-                            + " boostRel="
-                            + d.relChargingAirPressure
-                            + " accelPos="
-                            + d.acceleratorPosition
-                            + " awdTrq="
-                            + d.allWheelDriveTorque
-                            + " ax="
-                            + d.longitudinalAcceleration
-                            + " ay="
-                            + d.lateralAcceleration);
         }
 
         public void asyncException(int errorCode, String errorString, int requestType) {}
@@ -669,35 +593,15 @@ public final class VehicleDataModule implements Module {
         public void updateDynamicVehicleInfoMidFrequentViewOptions(DynamicVehicleInfoMidFrequentViewOptions o, int v) {}
 
         public void updateDynamicVehicleInfoMidFrequent(DynamicVehicleInfoMidFrequent d, int v) {
-            logProbe(
-                    11,
-                    "dynMid",
-                    v,
-                    d == null
-                            ? "null"
-                            : ("battV="
-                                    + d.batteryVoltage
-                                    + " gbxOilT="
-                                    + d.gearboxOilTemperature
-                                    + " gear="
-                                    + d.currentGear
-                                    + " recGear="
-                                    + d.recommendedGear
-                                    + " brake="
-                                    + d.driverIsBraking
-                                    + " tp="
-                                    + d.tirePressureFrontLeft
-                                    + "/"
-                                    + d.tirePressureFrontRight
-                                    + "/"
-                                    + d.tirePressureRearLeft
-                                    + "/"
-                                    + d.tirePressureRearRight));
+            synchronized (state) {
+                gbxOilTempC = (v == ATTR_VALID && d != null && d.gearboxOilTemperature > -50
+                        && d.gearboxOilTemperature < 250)
+                        ? d.gearboxOilTemperature
+                        : Integer.MIN_VALUE;
+            }
         }
 
-        public void updateDynamicVehicleInfoSCR(DynamicVehicleInfoSCR d, int v) {
-            logProbe(12, "dynSCR", v, d);
-        }
+        public void updateDynamicVehicleInfoSCR(DynamicVehicleInfoSCR d, int v) {}
 
         public void updateDrvSchoolSystem(boolean on, int v) {}
 
@@ -705,12 +609,7 @@ public final class VehicleDataModule implements Module {
 
         public void updateKeyViewOption(CarViewOption o, int v) {}
 
-        public void updateOilLevelData(OilLevelData d, int v) {
-            synchronized (state) {
-                oilLevelVal = (v == ATTR_VALID && d != null && d.level >= 0 && d.level <= 8) ? d.level : CARD_UNAVAILABLE;
-            }
-            logProbe(7, "oilLevel", v, d);
-        }
+        public void updateOilLevelData(OilLevelData d, int v) {}
 
         public void updateOilLevelViewOption(CarViewOption o, int v) {}
 

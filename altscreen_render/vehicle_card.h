@@ -17,6 +17,7 @@
 
 #define VEHICLE_CARD_PATH "/tmp/carplay_vehicle_card"
 #define VEHICLE_CARD_RECT_PATH "/tmp/carplay_vehicle_card_rect"
+#define VEHICLE_CARD_GBX_TEST_PATH "/tmp/carplay_gbx_test"
 #define VEHICLE_CARD_ROW_H 26
 #define VEHICLE_CARD_PADDING 6
 #define VEHICLE_CARD_INSET 10
@@ -53,6 +54,7 @@ typedef struct {
     long long timestamp_ms;
     int position;
     int decimal_comma;
+    int gbx_alert; /* 0=normal/hidden, 1=cold (<50C), 2=hot (>110C) */
     int count;
     int fields[VEHICLE_CARD_MAX_ROWS];
     int units[VEHICLE_CARD_MAX_ROWS];
@@ -74,6 +76,7 @@ typedef struct {
     int x, y;
     int width, height;
     int header_pad;
+    int gbx_alert;
     int count;
     vehicle_card_row_t rows[VEHICLE_CARD_MAX_ROWS];
 } vehicle_card_layout_t;
@@ -123,6 +126,22 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
                    &card.fields[2], &card.units[2], &card.values[2], &card.fields[3], &card.units[3], &card.values[3]);
     if (n != 15 || !vehicle_card_fresh(&card, now_ms) || card.position < 1 || card.position > 4) return 0;
     card.decimal_comma = (flags >> 1) & 1;
+    card.gbx_alert = (flags >> 2) & 3;
+    /* Optional live preview override (/tmp/carplay_gbx_test: "cold", "hot", or "cycle"). */
+    FILE *gt = fopen(VEHICLE_CARD_GBX_TEST_PATH, "r");
+    if (gt) {
+        char mode[16];
+        mode[0] = '\0';
+        if (fgets(mode, sizeof(mode), gt)) {
+            if (strncmp(mode, "cold", 4) == 0)
+                card.gbx_alert = 1;
+            else if (strncmp(mode, "hot", 3) == 0)
+                card.gbx_alert = 2;
+            else if (strncmp(mode, "cycle", 5) == 0)
+                card.gbx_alert = ((now_ms / 2000LL) & 1) ? 2 : 1;
+        }
+        fclose(gt);
+    }
     card.count = 0;
     for (int i = 0; i < VEHICLE_CARD_MAX_ROWS; i++) {
         if (!vehicle_card_valid_field(card.fields[i], card.units[i], card.values[i])) {
@@ -306,6 +325,7 @@ static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int
     if (card->position == 4) {
         vehicle_card_read_rect(&layout.x, &layout.y, &layout.width, &layout.height);
         layout.header_pad = VEHICLE_CARD_KDK_HEADER_PAD;
+    layout.gbx_alert = card->gbx_alert;
     } else {
         layout.width = (content_width + 2 * VEHICLE_CARD_INSET + 3) & ~3;
         if (layout.width > surface_w - 40) layout.width = surface_w - 40;
@@ -320,6 +340,69 @@ static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int
         layout.y = VEHICLE_CARD_BOTTOM - layout.height;
     }
     return layout;
+}
+
+static void vehicle_card_color_pixel(unsigned char *pixels, const vehicle_card_layout_t *layout, int x, int y, int r,
+                                     int g, int b, int a) {
+    if (x < 0 || x >= layout->width || y < 0 || y >= layout->height) return;
+    unsigned char *px = pixels + 4 * (y * layout->width + x);
+    int inv = 255 - a;
+    px[0] = (unsigned char)((r * a + px[0] * inv + 127) / 255);
+    px[1] = (unsigned char)((g * a + px[1] * inv + 127) / 255);
+    px[2] = (unsigned char)((b * a + px[2] * inv + 127) / 255);
+    px[3] = (unsigned char)(a + (px[3] * inv + 127) / 255);
+}
+
+static void vehicle_card_draw_gbx_badge(unsigned char *pixels, const vehicle_card_layout_t *layout) {
+    if (layout->gbx_alert != 1 && layout->gbx_alert != 2) return;
+    int cold = layout->gbx_alert == 1;
+    int r = cold ? 82 : 255;
+    int g = cold ? 174 : 96;
+    int b = cold ? 255 : 58;
+    int cx = layout->width - 14;
+    int cy = layout->header_pad / 2;
+    /* Crisp procedural 13x13 snowflake (cold) or warning triangle/thermometer dot (hot) in the KDK header strip. */
+    if (cold) {
+        for (int i = -5; i <= 5; i++) {
+            vehicle_card_color_pixel(pixels, layout, cx + i, cy, r, g, b, 245);
+            vehicle_card_color_pixel(pixels, layout, cx, cy + i, r, g, b, 245);
+            if (i >= -4 && i <= 4) {
+                vehicle_card_color_pixel(pixels, layout, cx + i, cy + i, r, g, b, 220);
+                vehicle_card_color_pixel(pixels, layout, cx + i, cy - i, r, g, b, 220);
+            }
+        }
+        /* Tiny arrowheads at cardinal tips. */
+        vehicle_card_color_pixel(pixels, layout, cx - 1, cy - 4, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx + 1, cy - 4, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx - 1, cy + 4, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx + 1, cy + 4, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx - 4, cy - 1, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx - 4, cy + 1, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx + 4, cy - 1, r, g, b, 210);
+        vehicle_card_color_pixel(pixels, layout, cx + 4, cy + 1, r, g, b, 210);
+    } else {
+        /* Crisp 11px-tall filled warning triangle with dark exclamation mark. */
+        for (int dy = -5; dy <= 5; dy++) {
+            int half = (dy + 5) * 6 / 10;
+            for (int dx = -half; dx <= half; dx++) {
+                int cut = (dx == 0 && (dy >= -2 && dy <= 1 || dy == 3));
+                if (!cut) vehicle_card_color_pixel(pixels, layout, cx + dx, cy + dy, r, g, b, 245);
+            }
+        }
+    }
+    /* Small crisp "GBX" micro-pill? Draw subtle thermometer stem + bulb on the left of the icon. */
+    int tx = cx - 12;
+    for (int dy = -5; dy <= 1; dy++) {
+        vehicle_card_color_pixel(pixels, layout, tx - 1, cy + dy, 210, 210, 210, 220);
+        vehicle_card_color_pixel(pixels, layout, tx + 1, cy + dy, 210, 210, 210, 220);
+        if (dy >= (cold ? 0 : -4)) vehicle_card_color_pixel(pixels, layout, tx, cy + dy, r, g, b, 240);
+    }
+    for (int dy = 2; dy <= 4; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            if (dx * dx + (dy - 3) * (dy - 3) <= 4)
+                vehicle_card_color_pixel(pixels, layout, tx + dx, cy + dy, r, g, b, 245);
+        }
+    }
 }
 
 static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout_t *layout) {
@@ -365,6 +448,7 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
                               VEHICLE_FUEL_ICON_SIZE, vehicle_fuel_icon, 249);
         }
     }
+    if (!rounded) vehicle_card_draw_gbx_badge(pixels, layout);
 }
 
 #endif
