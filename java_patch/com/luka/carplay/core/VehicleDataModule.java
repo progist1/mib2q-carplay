@@ -91,7 +91,6 @@ public final class VehicleDataModule implements Module {
     private int oilLevelVal = -9999999;
     private long nextCardMs;
     private static final String CARD_PATH = "/tmp/carplay_vehicle_card";
-    private static final String CARD_TMP_PATH = "/tmp/carplay_vehicle_card.tmp";
     private static final int CARD_UNAVAILABLE = -9999999;
 
     /* Built in start(), never in the constructor: CarPlayApp creates every module in its static
@@ -250,8 +249,9 @@ public final class VehicleDataModule implements Module {
         if (remSec < 0L && arrSec >= 0L) remSec = arrSec > nowSec ? arrSec - nowSec : 0L;
         if (arrSec < 0L && remSec >= 0L) arrSec = nowSec + remSec;
         if (arrSec >= 0L) {
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            cal.setTime(new java.util.Date(arrSec * 1000L));
+            long localMs = com.luka.carplay.framework.HuTime.convertUtcToLocalMs(arrSec * 1000L);
+            java.util.GregorianCalendar cal = new java.util.GregorianCalendar();
+            cal.setTimeInMillis(localMs);
             etaHhMm = cal.get(java.util.Calendar.HOUR_OF_DAY) * 100 + cal.get(java.util.Calendar.MINUTE);
         }
         if (remSec >= 0L) {
@@ -276,15 +276,13 @@ public final class VehicleDataModule implements Module {
                         + "6 0 "
                         + od
                         + "\n";
-        java.io.File tmp = new java.io.File(CARD_TMP_PATH);
         java.io.File dst = new java.io.File(CARD_PATH);
         java.io.FileOutputStream out = null;
         try {
-            out = new java.io.FileOutputStream(tmp);
+            out = new java.io.FileOutputStream(dst);
             out.write(line.getBytes("ISO-8859-1"));
             out.close();
             out = null;
-            tmp.renameTo(dst);
         } catch (Throwable ignored) {
         } finally {
             if (out != null) {
@@ -396,6 +394,12 @@ public final class VehicleDataModule implements Module {
         double km = unit == UNIT_IMPERIAL ? value * 1.609344 : value;
         long r = Math.round(km);
         return r < 0 ? 0 : (int) Math.min(r, 65535L);
+    }
+
+    static int odoToKm(double value, int unit) {
+        double km = unit == UNIT_IMPERIAL ? value * 1.609344 : value;
+        long r = Math.round(km);
+        return r < 0 ? 0 : (int) Math.min(r, 9999999L);
     }
 
     static int tempToDc(float value, int unit) {
@@ -531,7 +535,7 @@ public final class VehicleDataModule implements Module {
             synchronized (state) {
                 odoKm =
                         valid == ATTR_VALID && d != null && d.distanceValueState == BC_VALID
-                                ? distanceToKm(d.distanceValue, d.distanceUnit)
+                                ? odoToKm(d.distanceValue, d.distanceUnit)
                                 : CARD_UNAVAILABLE;
             }
             logProbe(1, "totalDistance", valid, d);
