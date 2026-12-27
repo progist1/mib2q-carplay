@@ -130,6 +130,7 @@ public class BAPBridge {
     /* Approach mode drives bargraph/blink timing and icon choice: beyond the
      * prepare threshold the cluster shows FOLLOW_STREET, the real maneuver inside. */
     private boolean inApproachZone = false;
+    private boolean farFromManeuver = false;
     /* Track the primary maneuver's slot identity so we know when iOS
      * actually swapped the head of the list vs. just reordered/extended it.
      * mVer changes when the C hook reassigns a slot to a new iAP2 index. */
@@ -761,6 +762,7 @@ public class BAPBridge {
             bapSessionStarted = false;
             clearPositionScroll();
             inApproachZone = false;
+            farFromManeuver = false;
             latchedPositionText = "";
             routeTextPublished = false;
             infoPhase = 0;
@@ -936,6 +938,7 @@ public class BAPBridge {
              * black screen. BAP teardown happens in onShutdown() on real disconnect. */
             stopActionBlinkThread();
             inApproachZone = false;
+            farFromManeuver = false;
             latchedPositionText = "";
             routeTextPublished = false;
             infoPhase = 0;
@@ -1188,6 +1191,7 @@ public class BAPBridge {
                 // resurrect the previous slot, version or route's distance.
                 clearDistanceToManeuverCache();
                 inApproachZone = false;
+                farFromManeuver = false;
                 lastFirstManeuverIdx = firstIdx;
                 lastFirstManeuverVer = currentFirstVer;
                 lastFirstRouteGeneration = s.routeGeneration;
@@ -1218,6 +1222,11 @@ public class BAPBridge {
             }
             previewSeen = true;
             boolean nowApproach = isArrival || (hasUsableDistance ? (distM <= prepareThreshold) : inApproachZone);
+            boolean nowFar = !nowApproach && hasUsableDistance && !isArrival;
+            if (nowFar != farFromManeuver) {
+                farFromManeuver = nowFar;
+                dirty |= RouteGuidance.State.DIRTY_MANEUVER_TEXT;
+            }
             /* Like Audi navigation, show "follow road" until the next maneuver enters
              * the prepare zone (1.5 km city / 3 km highway); the real icon replaces it
              * there (MMI "Guidance Maneuver Preview"). One presentation drives the HUD
@@ -1387,6 +1396,12 @@ public class BAPBridge {
                         RouteGuidance.State.DIRTY_DIST_DEST
                                 | RouteGuidance.State.DIRTY_TIME_REMAINING
                                 | RouteGuidance.State.DIRTY_ETA;
+            }
+            if (farFromManeuver && infoPhase == 0 && normalizeRouteText(s.currentRoad).length() == 0) {
+                String stockStreet = GatedCombiService.getLastStockStreet();
+                if (stockStreet.length() > 0 && !stockStreet.equals(latchedPositionText)) {
+                    dirty |= RouteGuidance.State.DIRTY_MANEUVER_TEXT;
+                }
             }
             if (!routeTextPublished || (dirty & routeTextDirty) != 0) {
                 updateLatchedRouteText(s);
@@ -1578,6 +1593,14 @@ public class BAPBridge {
 
         /* Preserve the full payload. Decorations are budgeted on EVERY fragment. */
         positionPrefix = positionSuffix = "";
+        if (farFromManeuver) {
+            String current = normalizeRouteText(s.currentRoad);
+            if (current.length() == 0) current = GatedCombiService.getLastStockStreet();
+            if (current.length() > 0) {
+                latchedPositionText = current;
+                return;
+            }
+        }
         if (signPost.length() > 0) {
             latchedPositionText = signPost;
             positionPrefix = ROUTE_SIGN_OPEN;

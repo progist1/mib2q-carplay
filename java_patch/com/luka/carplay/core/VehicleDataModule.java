@@ -212,6 +212,7 @@ public final class VehicleDataModule implements Module {
             show =
                     ScreenModule.isConnected()
                             && ScreenModule.isNavActive()
+                            && !ScreenModule.isSmallScreenViewArea()
                             && !com.luka.carplay.connectivity.CarPlaySettingsUi.isClusterArrowEnabled();
         } catch (Throwable ignored) {
         }
