@@ -212,7 +212,6 @@ public final class VehicleDataModule implements Module {
             show =
                     ScreenModule.isConnected()
                             && ScreenModule.isNavActive()
-                            && !ScreenModule.isSmallScreenViewArea()
                             && !com.luka.carplay.connectivity.CarPlaySettingsUi.isClusterArrowEnabled();
         } catch (Throwable ignored) {
         }
@@ -250,10 +249,13 @@ public final class VehicleDataModule implements Module {
             long m = (remSec + 59L) / 60L;
             remMin = m > 1439L ? 1439 : (int) m;
         }
+        int pos = ScreenModule.isSmallScreenViewArea() ? 5 : 4;
         String line =
                 "5 "
                         + now
-                        + " 4 "
+                        + " "
+                        + pos
+                        + " "
                         + flags
                         + " "
                         + "13 "

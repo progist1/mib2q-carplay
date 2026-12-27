@@ -17,6 +17,7 @@
 
 #define VEHICLE_CARD_PATH "/tmp/carplay_vehicle_card"
 #define VEHICLE_CARD_RECT_PATH "/tmp/carplay_vehicle_card_rect"
+#define VEHICLE_CARD_RECT_SMALL_PATH "/tmp/carplay_vehicle_card_rect_small"
 #define VEHICLE_CARD_GBX_TEST_PATH "/tmp/carplay_gbx_test"
 #define VEHICLE_CARD_ROW_H 26
 #define VEHICLE_CARD_PADDING 6
@@ -35,6 +36,13 @@
 #define VEHICLE_CARD_KDK_W 210
 #define VEHICLE_CARD_KDK_H 153
 #define VEHICLE_CARD_KDK_HEADER_PAD 22
+
+/* Small VIEW (big dials) in-tube KDK hole inside the right speedometer below the native maneuver header. */
+#define VEHICLE_CARD_KDK_SMALL_X 1091
+#define VEHICLE_CARD_KDK_SMALL_Y 175
+#define VEHICLE_CARD_KDK_SMALL_W 210
+#define VEHICLE_CARD_KDK_SMALL_H 118
+#define VEHICLE_CARD_KDK_SMALL_HEADER_PAD 4
 
 enum {
     CARD_OFF = 0,
@@ -77,6 +85,7 @@ typedef struct {
     int x, y;
     int width, height;
     int header_pad;
+    int sharp;
     int gbx_alert;
     int gbx_temp_c;
     int count;
@@ -127,7 +136,7 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
                    &flags, &card.fields[0], &card.units[0], &card.values[0], &card.fields[1], &card.units[1],
                    &card.values[1], &card.fields[2], &card.units[2], &card.values[2], &card.fields[3], &card.units[3],
                    &card.values[3], &card.gbx_temp_c);
-    if (n < 15 || !vehicle_card_fresh(&card, now_ms) || card.position < 1 || card.position > 4) return 0;
+    if (n < 15 || !vehicle_card_fresh(&card, now_ms) || card.position < 1 || card.position > 5) return 0;
     if (n < 16) card.gbx_temp_c = VEHICLE_CARD_UNAVAILABLE;
     card.decimal_comma = (flags >> 1) & 1;
     card.gbx_alert = (flags >> 2) & 3;
@@ -170,12 +179,20 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
     return 1;
 }
 
-static void vehicle_card_read_rect(int *x, int *y, int *w, int *h) {
-    *x = VEHICLE_CARD_KDK_X;
-    *y = VEHICLE_CARD_KDK_Y;
-    *w = VEHICLE_CARD_KDK_W;
-    *h = VEHICLE_CARD_KDK_H;
-    FILE *f = fopen(VEHICLE_CARD_RECT_PATH, "r");
+static void vehicle_card_read_rect(int position, int *x, int *y, int *w, int *h) {
+    const char *path = position == 5 ? VEHICLE_CARD_RECT_SMALL_PATH : VEHICLE_CARD_RECT_PATH;
+    if (position == 5) {
+        *x = VEHICLE_CARD_KDK_SMALL_X;
+        *y = VEHICLE_CARD_KDK_SMALL_Y;
+        *w = VEHICLE_CARD_KDK_SMALL_W;
+        *h = VEHICLE_CARD_KDK_SMALL_H;
+    } else {
+        *x = VEHICLE_CARD_KDK_X;
+        *y = VEHICLE_CARD_KDK_Y;
+        *w = VEHICLE_CARD_KDK_W;
+        *h = VEHICLE_CARD_KDK_H;
+    }
+    FILE *f = fopen(path, "r");
     if (!f) return;
     int ox, oy, ow, oh;
     if (fscanf(f, "%d %d %d %d", &ox, &oy, &ow, &oh) == 4 && ox >= 0 && oy >= 0 && ow >= 80 && ow <= 600 && oh >= 40 &&
@@ -356,11 +373,12 @@ static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int
         if (row->label) width += vehicle_card_text_width(row->label, VEHICLE_FONT_SMALL) + VEHICLE_CARD_LABEL_GAP;
         if (width > content_width) content_width = width;
     }
-    if (card->position == 4) {
-        vehicle_card_read_rect(&layout.x, &layout.y, &layout.width, &layout.height);
-        layout.header_pad = VEHICLE_CARD_KDK_HEADER_PAD;
-    layout.gbx_alert = card->gbx_alert;
-    layout.gbx_temp_c = card->gbx_temp_c;
+    if (card->position == 4 || card->position == 5) {
+        vehicle_card_read_rect(card->position, &layout.x, &layout.y, &layout.width, &layout.height);
+        layout.header_pad = card->position == 5 ? VEHICLE_CARD_KDK_SMALL_HEADER_PAD : VEHICLE_CARD_KDK_HEADER_PAD;
+        layout.sharp = 1;
+        layout.gbx_alert = card->position == 4 ? card->gbx_alert : 0;
+        layout.gbx_temp_c = card->gbx_temp_c;
     } else {
         layout.width = (content_width + 2 * VEHICLE_CARD_INSET + 3) & ~3;
         if (layout.width > surface_w - 40) layout.width = surface_w - 40;
@@ -444,9 +462,9 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
     int width = layout->width;
     int height = layout->height;
     int body_top = layout->header_pad;
-    int body_h = height - body_top - (body_top > VEHICLE_CARD_PADDING ? 4 : VEHICLE_CARD_PADDING);
+    int body_h = height - body_top - (layout->sharp ? 4 : VEHICLE_CARD_PADDING);
     int slot_h = layout->count > 0 ? body_h / layout->count : body_h;
-    int rounded = body_top <= VEHICLE_CARD_PADDING;
+    int rounded = !layout->sharp;
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
             int alpha = (VEHICLE_CARD_ALPHA * vehicle_card_coverage(x, y, width, height, rounded) + 2) / 4;
@@ -483,7 +501,7 @@ static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout
                               VEHICLE_FUEL_ICON_SIZE, vehicle_fuel_icon, 249);
         }
     }
-    if (!rounded) vehicle_card_draw_gbx_badge(pixels, layout);
+    if (layout->header_pad >= VEHICLE_CARD_KDK_HEADER_PAD) vehicle_card_draw_gbx_badge(pixels, layout);
 }
 
 #endif
