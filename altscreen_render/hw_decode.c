@@ -31,6 +31,7 @@
 #include "cluster_surface.h"
 #include "omx_core.h"
 #include "omx_il.h"
+#include "vehicle_card.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -212,6 +213,107 @@ static void draw_grid(altr_hwdec_t *d, screen_buffer_t dst) {
     }
 }
 
+/* Blend the optional vehicle data card directly into the RGBA window buffer before post. */
+static void draw_vehicle_card(altr_hwdec_t *d, screen_buffer_t dst, int out_w, int out_h) {
+    typedef int (*flush_fn)(screen_context_t, int);
+    static flush_fn flush_blits;
+    static int flush_looked_up;
+    static long long last_poll_ms;
+    static char last_raw[192];
+    static unsigned char *card_buf;
+    static size_t card_cap;
+    static int card_x, card_y, card_w, card_h, card_visible;
+    static int card_err_logged;
+
+    struct timespec mts, wts;
+    clock_gettime(CLOCK_MONOTONIC, &mts);
+    long long now_mono = (long long)mts.tv_sec * 1000LL + mts.tv_nsec / 1000000LL;
+    if (last_poll_ms == 0 || now_mono - last_poll_ms >= 250) {
+        last_poll_ms = now_mono;
+        FILE *cf = vehicle_card_open();
+        if (!cf) {
+            card_visible = 0;
+            last_raw[0] = '\0';
+        } else {
+            char raw[192];
+            raw[0] = '\0';
+            if (fgets(raw, sizeof(raw), cf)) {
+                vehicle_card_t card;
+                clock_gettime(CLOCK_REALTIME, &wts);
+                long long now_wall = (long long)wts.tv_sec * 1000LL + wts.tv_nsec / 1000000LL;
+                fseek(cf, 0, SEEK_SET);
+                if (vehicle_card_read(cf, now_wall, &card)) {
+                    if (strcmp(raw, last_raw) != 0 || !card_visible) {
+                        vehicle_card_layout_t lay = vehicle_card_layout(&card, out_w);
+                        size_t need = (size_t)lay.width * (size_t)lay.height * 4u;
+                        if (need > card_cap) {
+                            unsigned char *nb = (unsigned char *)realloc(card_buf, need);
+                            if (nb) {
+                                card_buf = nb;
+                                card_cap = need;
+                            }
+                        }
+                        if (card_buf && card_cap >= need) {
+                            memset(card_buf, 0, need);
+                            vehicle_card_raster(card_buf, &lay);
+                            card_x = lay.x;
+                            card_y = lay.y;
+                            card_w = lay.width;
+                            card_h = lay.height;
+                            card_visible = 1;
+                            strncpy(last_raw, raw, sizeof(last_raw) - 1);
+                            last_raw[sizeof(last_raw) - 1] = '\0';
+                        }
+                    }
+                } else {
+                    card_visible = 0;
+                }
+            } else {
+                card_visible = 0;
+            }
+            fclose(cf);
+        }
+    }
+    if (!card_visible || !card_buf || card_w <= 0 || card_h <= 0) return;
+    if (!flush_looked_up) {
+        flush_looked_up = 1;
+        flush_blits = (flush_fn)dlsym(RTLD_DEFAULT, "screen_" "flush_blits");
+    }
+    if (flush_blits) flush_blits(d->sctx, SCREEN_WAIT_IDLE);
+    void *ptr = NULL;
+    int stride = 0;
+    if (screen_get_buffer_property_pv(dst, SCREEN_PROPERTY_POINTER, &ptr) != 0 || !ptr ||
+        screen_get_buffer_property_iv(dst, SCREEN_PROPERTY_STRIDE, &stride) != 0 || stride <= 0) {
+        if (!card_err_logged) {
+            card_err_logged = 1;
+            fprintf(stderr, "hw_decode: vehicle card cannot access window buffer (errno=%d)\n", errno);
+        }
+        return;
+    }
+    for (int row = 0; row < card_h; row++) {
+        int dy = card_y + row;
+        if (dy < 0 || dy >= out_h) continue;
+        unsigned char *dp = (unsigned char *)ptr + (size_t)dy * (size_t)stride;
+        const unsigned char *sp = card_buf + (size_t)row * (size_t)card_w * 4u;
+        for (int col = 0; col < card_w; col++, sp += 4) {
+            int dx = card_x + col;
+            if (dx < 0 || dx >= out_w) continue;
+            unsigned int sa = sp[3];
+            if (sa == 0) continue;
+            unsigned char *px = dp + (size_t)dx * 4u;
+            unsigned int inv = 255u - sa;
+            /* QNX SCREEN_FORMAT_RGBA8888 is little-endian BGRA in memory; card_buf is premul RGBA. */
+            unsigned int b = sp[2] + (px[0] * inv + 127u) / 255u;
+            unsigned int g = sp[1] + (px[1] * inv + 127u) / 255u;
+            unsigned int r = sp[0] + (px[2] * inv + 127u) / 255u;
+            px[0] = (unsigned char)(b > 255u ? 255u : b);
+            px[1] = (unsigned char)(g > 255u ? 255u : g);
+            px[2] = (unsigned char)(r > 255u ? 255u : r);
+            px[3] = 255;
+        }
+    }
+}
+
 static OMX_ERRORTYPE on_fill_done(OMX_HANDLETYPE h, void *app, OMX_BUFFERHEADERTYPE *b) {
     altr_hwdec_t *d = (altr_hwdec_t *)app;
     int idx = (int)(intptr_t)b->pAppPrivate;
@@ -270,6 +372,7 @@ static OMX_ERRORTYPE on_fill_done(OMX_HANDLETYPE h, void *app, OMX_BUFFERHEADERT
             fail = 1;
         } else {
             if (d->grid) draw_grid(d, dst[0]);
+            draw_vehicle_card(d, dst[0], out_w, out_h);
             if (screen_post_window(d->win, dst[0], 1, rect, SCREEN_WAIT_IDLE) != 0) {
                 int pe = errno;
                 int fatal = (pe == ENOENT || pe == EBADF || pe == EINVAL);

@@ -62,6 +62,7 @@ FILES=(
     "$PROJECT_DIR/deploy/smartphone_integrator/carplay_processes.sh"
     "$PROJECT_DIR/deploy/smartphone_integrator/carplay_cleanup.sh"
     "$PROJECT_DIR/deploy/smartphone_integrator/carplay_child.json"
+    "$PROJECT_DIR/deploy/binpatch/binpatch.py"
 )
 # Chinese firmware: only when build_java.sh had a CN stock jar to compile against.
 [ -e "$B/carplay_hook_cn.jar" ] && FILES+=("$B/carplay_hook_cn.jar")

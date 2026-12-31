@@ -61,8 +61,11 @@ public final class VehicleDataModule implements Module {
 
     /* CarConstants / stock attribute ids. */
     private static final int ATTR_BCCURRENTRANGE1 = 8, ATTR_BCOUTSIDETEMPERATURE = 65, ATTR_BCTOTALCURRENTRANGE = 69;
+    private static final int ATTR_BCTOTALDISTANCE = 10,
+            ATTR_BCSHORTTERMAVERAGECONSUMPTION1 = 11,
+            ATTR_BCTANKLEVEL1 = 23;
     private static final int ATTR_TANKINFO = 4, ATTR_REVERSEGEAR = 20, ATTR_VEHICLESTANDSTILL = 22;
-    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14;
+    private static final int ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT = 14, ATTR_DYNAMICVEHICLEINFOMIDFREQUENT = 15;
 
     /* hook/vehicle/vehicle_hook.h */
     static final int VALID_SPEED = 0x01, VALID_GEAR = 0x02, VALID_RANGE = 0x04, VALID_TEMP = 0x08, VALID_WARNING = 0x10;
@@ -77,6 +80,15 @@ public final class VehicleDataModule implements Module {
     private int rangeKmTotal = -1, rangeKm1 = -1;
     private int tempDc = Integer.MIN_VALUE;
     private int fuelWarning = -1;
+    private int shortConsTenths = -9999999;
+    private int tankLiters = -9999999;
+    private int odoKm = -9999999;
+    private int gbxOilTempC = Integer.MIN_VALUE;
+    private long nextCardMs;
+    private static final String CARD_PATH = "/tmp/carplay_vehicle_card";
+    private static final int CARD_UNAVAILABLE = -9999999;
+    private static final int GBX_COLD_C = 50;
+    private static final int GBX_HOT_C = 110;
 
     /* Built in start(), never in the constructor: CarPlayApp creates every module in its static
      * initializer, and a class that fails to link there (2026-10-10: a stock adapter missing at
@@ -104,7 +116,18 @@ public final class VehicleDataModule implements Module {
                                 DSICarKombi.class,
                                 DSICarKombiListener.class,
                                 new KombiListener(),
-                                new int[] {ATTR_BCCURRENTRANGE1, ATTR_BCOUTSIDETEMPERATURE, ATTR_BCTOTALCURRENTRANGE});
+                                new int[] {
+                                    ATTR_BCCURRENTRANGE1,
+                                    ATTR_BCOUTSIDETEMPERATURE,
+                                    ATTR_BCTOTALCURRENTRANGE,
+                                    ATTR_BCTOTALDISTANCE,
+                                    ATTR_BCSHORTTERMAVERAGECONSUMPTION1,
+                                    ATTR_BCTANKLEVEL1,
+                                    37, /* ATTR_HUDVIEWOPTIONS */
+                                    40, /* ATTR_HUDCONTENT */
+                                    110, /* ATTR_HUDPRESETS */
+                                    111 /* ATTR_HUDCOLLECTIVETOPICS */
+                                });
                 general =
                         new Binding(
                                 "DSIGeneralVehicleStates",
@@ -118,7 +141,7 @@ public final class VehicleDataModule implements Module {
                                 DSICarVehicleStates.class,
                                 DSICarVehicleStatesListener.class,
                                 new DynamicListener(),
-                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT});
+                                new int[] {ATTR_DYNAMICVEHICLEINFOHIGHFREQUENT, ATTR_DYNAMICVEHICLEINFOMIDFREQUENT});
             }
         } catch (Throwable t) {
             kombi = general = dynamic = null;
@@ -171,6 +194,105 @@ public final class VehicleDataModule implements Module {
             rangeKm1 = -1;
             tempDc = Integer.MIN_VALUE;
             fuelWarning = -1;
+            shortConsTenths = CARD_UNAVAILABLE;
+            tankLiters = CARD_UNAVAILABLE;
+            odoKm = CARD_UNAVAILABLE;
+            gbxOilTempC = Integer.MIN_VALUE;
+        }
+        removeVehicleCard();
+    }
+
+    private void removeVehicleCard() {
+        try {
+            java.io.File f = new java.io.File(CARD_PATH);
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void publishVehicleCard(long now) {
+        boolean show = false;
+        try {
+            show =
+                    ScreenModule.isConnected()
+                            && ScreenModule.isNavActive()
+                            && !com.luka.carplay.connectivity.CarPlaySettingsUi.isClusterArrowEnabled();
+        } catch (Throwable ignored) {
+        }
+        if (!show) {
+            removeVehicleCard();
+            return;
+        }
+        int sc, fl, od, gbx;
+        synchronized (state) {
+            sc = shortConsTenths;
+            fl = tankLiters;
+            od = odoKm;
+            gbx = gbxOilTempC;
+        }
+        int gbxFlag = 0;
+        if (gbx != Integer.MIN_VALUE) {
+            if (gbx < GBX_COLD_C) gbxFlag = 1;
+            else if (gbx > GBX_HOT_C) gbxFlag = 2;
+        }
+        int flags = (gbxFlag & 3) << 2;
+        int etaHhMm = CARD_UNAVAILABLE;
+        int remMin = -1;
+        long arrSec = com.luka.carplay.rgd.BAPBridge.getPublishedArrivalSeconds();
+        long remSec = com.luka.carplay.rgd.BAPBridge.getPublishedRemainingSeconds();
+        long nowSec = now / 1000L;
+        if (remSec < 0L && arrSec >= 0L) remSec = arrSec > nowSec ? arrSec - nowSec : 0L;
+        if (arrSec < 0L && remSec >= 0L) arrSec = nowSec + remSec;
+        if (arrSec >= 0L) {
+            long localMs = com.luka.carplay.framework.HuTime.convertUtcToLocalMs(arrSec * 1000L);
+            java.util.GregorianCalendar cal = new java.util.GregorianCalendar();
+            cal.setTimeInMillis(localMs);
+            etaHhMm = cal.get(java.util.Calendar.HOUR_OF_DAY) * 100 + cal.get(java.util.Calendar.MINUTE);
+        }
+        if (remSec >= 0L) {
+            long m = (remSec + 59L) / 60L;
+            remMin = m > 1439L ? 1439 : (int) m;
+        }
+        int pos = ScreenModule.isSmallScreenViewArea() ? 5 : 4;
+        String line =
+                "5 "
+                        + now
+                        + " "
+                        + pos
+                        + " "
+                        + flags
+                        + " "
+                        + "13 "
+                        + remMin
+                        + " "
+                        + etaHhMm
+                        + " "
+                        + "11 0 "
+                        + sc
+                        + " "
+                        + "9 0 "
+                        + fl
+                        + " "
+                        + "6 0 "
+                        + od
+                        + " "
+                        + (gbx == Integer.MIN_VALUE ? CARD_UNAVAILABLE : gbx)
+                        + "\n";
+        java.io.File dst = new java.io.File(CARD_PATH);
+        java.io.FileOutputStream out = null;
+        try {
+            out = new java.io.FileOutputStream(dst);
+            out.write(line.getBytes("ISO-8859-1"));
+            out.close();
+            out = null;
+        } catch (Throwable ignored) {
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
@@ -185,6 +307,10 @@ public final class VehicleDataModule implements Module {
             }
             if (!running) return;
             long now = System.currentTimeMillis();
+            if (now >= nextCardMs || now < nextCardMs - 5000L) {
+                nextCardMs = now + 1000L;
+                publishVehicleCard(now);
+            }
             byte[] p = snapshot(now);
             /* Log what is valid when that changes, else once a minute (speed cm/s, range km, 0.1 C). */
             if (p[1] != loggedValid || now >= nextLog || now < nextLog - 60000L) {
@@ -270,6 +396,12 @@ public final class VehicleDataModule implements Module {
         double km = unit == UNIT_IMPERIAL ? value * 1.609344 : value;
         long r = Math.round(km);
         return r < 0 ? 0 : (int) Math.min(r, 65535L);
+    }
+
+    static int odoToKm(double value, int unit) {
+        double km = unit == UNIT_IMPERIAL ? value * 1.609344 : value;
+        long r = Math.round(km);
+        return r < 0 ? 0 : (int) Math.min(r, 9999999L);
     }
 
     static int tempToDc(float value, int unit) {
@@ -396,6 +528,52 @@ public final class VehicleDataModule implements Module {
                 Log.i(TAG, "outside temperature from DSI: valid=" + valid + " " + t);
             }
         }
+
+        public void updateBCTotalDistance(CarBCDistance d, int valid) {
+            synchronized (state) {
+                odoKm =
+                        valid == ATTR_VALID && d != null && d.distanceValueState == BC_VALID
+                                ? odoToKm(d.distanceValue, d.distanceUnit)
+                                : CARD_UNAVAILABLE;
+            }
+        }
+
+        public void updateBCShortTermAverageConsumption1(org.dsi.ifc.global.CarBCConsumption c, int valid) {
+            synchronized (state) {
+                if (valid == ATTR_VALID && c != null && c.state == BC_VALID && c.consumptionValue >= 0.0f) {
+                    int t = Math.round(c.consumptionValue * 10.0f);
+                    shortConsTenths = t <= 9999 ? t : CARD_UNAVAILABLE;
+                } else {
+                    shortConsTenths = CARD_UNAVAILABLE;
+                }
+            }
+        }
+
+        public void updateBCTankLevel1(org.dsi.ifc.carkombi.BCTankLevel t, int valid) {
+            synchronized (state) {
+                if (valid == ATTR_VALID && t != null && t.state == BC_VALID && t.tankLevelValue >= 0) {
+                    tankLiters = t.tankLevelValue <= 999 ? t.tankLevelValue : CARD_UNAVAILABLE;
+                } else {
+                    tankLiters = CARD_UNAVAILABLE;
+                }
+            }
+        }
+
+        public void updateHUDViewOptions(org.dsi.ifc.carkombi.HUDViewOptions o, int valid) {
+            Log.i(TAG, "HUDPROBE viewOptions valid=" + valid + " " + o);
+        }
+
+        public void updateHUDContent(org.dsi.ifc.carkombi.HUDContent c, int valid) {
+            Log.i(TAG, "HUDPROBE content valid=" + valid + " " + c);
+        }
+
+        public void updateHUDPresets(int p, int i, int valid) {
+            Log.i(TAG, "HUDPROBE presets valid=" + valid + " p=" + p + " i=" + i);
+        }
+
+        public void updateHUDCollectiveTopics(org.dsi.ifc.carkombi.HUDCollectiveTopics t, int valid) {
+            Log.i(TAG, "HUDPROBE collectiveTopics valid=" + valid + " " + t);
+        }
     }
 
     private final class GeneralListener extends GeneralVehicleStatesListenerBase {
@@ -439,7 +617,14 @@ public final class VehicleDataModule implements Module {
 
         public void updateDynamicVehicleInfoMidFrequentViewOptions(DynamicVehicleInfoMidFrequentViewOptions o, int v) {}
 
-        public void updateDynamicVehicleInfoMidFrequent(DynamicVehicleInfoMidFrequent d, int v) {}
+        public void updateDynamicVehicleInfoMidFrequent(DynamicVehicleInfoMidFrequent d, int v) {
+            synchronized (state) {
+                gbxOilTempC = (v == ATTR_VALID && d != null && d.gearboxOilTemperature > -50
+                        && d.gearboxOilTemperature < 250)
+                        ? d.gearboxOilTemperature
+                        : Integer.MIN_VALUE;
+            }
+        }
 
         public void updateDynamicVehicleInfoSCR(DynamicVehicleInfoSCR d, int v) {}
 

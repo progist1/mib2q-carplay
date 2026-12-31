@@ -141,7 +141,27 @@ public final class CarPlaySettingsTest {
             "ru", "sl", "sv", "tr", "uk", "zh", "zh_HK"
         };
         Properties english = load("en");
-        check(english.size() == 127, "all UI text keys present");
+        check(english.size() == 137, "all UI text keys present");
+        /* Cluster maneuver arrow: on by default, off marker keeps maneuvers on the HUD only. */
+        File clusterArrowOff = new File(root, "root/carplay_cluster_arrow.off");
+        check(s.get(CarPlaySettings.CLUSTER_ARROW) == 1, "cluster arrow default on");
+        s.set(CarPlaySettings.CLUSTER_ARROW, 0);
+        check(clusterArrowOff.exists() && s.get(CarPlaySettings.CLUSTER_ARROW) == 0, "cluster arrow off marker");
+        s.set(CarPlaySettings.CLUSTER_ARROW, 1);
+        check(!clusterArrowOff.exists() && s.get(CarPlaySettings.CLUSTER_ARROW) == 1, "cluster arrow on removes marker");
+        /* Touchpad cursor: the files GEM "Touchpad cursor ON / OFF" and "... speed" write. */
+        File cursor = new File(root, "carplay_touch_cursor"), speed = new File(root, "carplay_touch_cursor_speed");
+        check(s.get(CarPlaySettings.TOUCH_CURSOR) == 0 && s.get(CarPlaySettings.CURSOR_SPEED) == 2, "cursor defaults");
+        s.set(CarPlaySettings.TOUCH_CURSOR, 1);
+        s.set(CarPlaySettings.CURSOR_SPEED, 3);
+        check(cursor.exists() && speed.exists(), "cursor files");
+        write(speed, "0\n");
+        check(s.get(CarPlaySettings.CURSOR_SPEED) == 0, "GEM very slow");
+        write(speed, "9\n");
+        check(s.get(CarPlaySettings.CURSOR_SPEED) == 2, "garbled speed = normal");
+        s.set(CarPlaySettings.TOUCH_CURSOR, 0);
+        s.set(CarPlaySettings.CURSOR_SPEED, 2);
+        check(!cursor.exists() && !speed.exists(), "cursor defaults remove the files");
         /* Wireless CarPlay & Wireless Android Auto (1.6): on by default (off markers); Car Wi-Fi Internet an on marker. */
         check(
                 s.get(CarPlaySettings.WIRELESS) == 1

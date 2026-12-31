@@ -31,7 +31,13 @@ public final class CarPlaySettings {
     public static final int SPATIAL = 26, UPMIX = 27;
     public static final int ALWAYS_DARK = 28;
     public static final int CENTER = 29, BASS = 30, SEAT = 31, MATCH = 32, PEAK = 33;
-    public static final int COUNT = 34;
+    /* Touchpad cursor (GEM "Touchpad cursor ON / OFF" and "Touchpad cursor speed"): the same
+     * files as TouchCursorSettings; speed 0 very slow .. 3 fast, 2 (no file) normal. */
+    public static final int TOUCH_CURSOR = 34, CURSOR_SPEED = 35;
+    /* Virtual Cockpit 3D maneuver arrow/lanes overlay (maneuver_render). Off hides it in the VC
+     * while keeping all BAP maneuver data (arrow, distance, lanes) on the HUD. */
+    public static final int CLUSTER_ARROW = 36;
+    public static final int COUNT = 37;
     /* UpMix levels, the hook's SPA_UPMIX_LEVEL_*. */
     public static final int UPMIX_OFF = 0, UPMIX_NORMAL = 1, UPMIX_INTENSE = 2, UPMIX_NATURAL = 3;
     /* Frame rates offered: 30 (default, no file) or 60, the two Android Auto knows; the CarPlay
@@ -74,10 +80,14 @@ public final class CarPlaySettings {
         "root/carplay_upmix_bass",
         "root/carplay_upmix_seat",
         "root/carplay_match",
-        "root/carplay_peak"
+        "root/carplay_peak",
+        "carplay_touch_cursor",
+        "carplay_touch_cursor_speed",
+        "root/carplay_cluster_arrow.off"
     };
     private static final int[] DEFAULTS = {
-        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_NATURAL, 0, 1, 1, 0, 0, 0
+        1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 2, 4, 5, 4, 1, UPMIX_NATURAL, 0, 1, 1, 0, 0, 0,
+        0, 2, 1
     };
     private static final String[] LAYOUTS = {"", "left", "top", "right"};
     /* Night removes the file. The old empty GEM and MMI markers still mean Follow MMI. */
@@ -100,7 +110,7 @@ public final class CarPlaySettings {
     public static int choices(int key) {
         if (key == AA_DAYNIGHT) return AA_THEMES.length;
         if (key >= MENU && key <= RADIO) return 6;
-        if (key == UPMIX) return 4;
+        if (key == UPMIX || key == CURSOR_SPEED) return 4;
         if (key == PREVIEW || key == PREVIEW_TIMING || (key >= CENTER && key <= SEAT)) return 3;
         return key == LAYOUT ? 4 : key == FPS ? FPS_VALUES.length : (key == SPEED || key == COMPASS ? 3 : 2);
     }
@@ -123,7 +133,8 @@ public final class CarPlaySettings {
                 || key == WIRELESS
                 || key == CONSOLE_KEYS
                 || key == WIRELESS_AA
-                || key == SPATIAL;
+                || key == SPATIAL
+                || key == CLUSTER_ARROW;
     }
 
     /** Settings stored as a number in their file (absent or invalid = the default). */
@@ -132,7 +143,7 @@ public final class CarPlaySettings {
     }
 
     private static boolean onMarker(int key) {
-        return key == ALWAYS_DARK || key == PAUSE_HIDDEN || key == WIFI_INTERNET;
+        return key == ALWAYS_DARK || key == PAUSE_HIDDEN || key == WIFI_INTERNET || key == TOUCH_CURSOR;
     }
 
     /** Settings that change the CarPlay cluster URL (the hook re-sends showUI for them). */
@@ -177,6 +188,12 @@ public final class CarPlaySettings {
             }
             return DEFAULTS[key];
         }
+        if (key == CURSOR_SPEED) {
+            String text = read(f);
+            if (text != null && text.length() == 1 && text.charAt(0) >= '0' && text.charAt(0) <= '3')
+                return text.charAt(0) - '0';
+            return DEFAULTS[CURSOR_SPEED]; /* TouchCursorSettings falls back the same way */
+        }
         if (offMarker(key)) {
             return f.exists() || (key == GUIDANCE && new File(temporary, "carplay_rgd.disabled").exists()) ? 0 : 1;
         }
@@ -220,6 +237,11 @@ public final class CarPlaySettings {
         if (key == FPS) {
             if (value == DEFAULTS[FPS]) remove(f);
             else write(f, FPS_VALUES[value] + "\n");
+            return;
+        }
+        if (key == CURSOR_SPEED) {
+            if (value == DEFAULTS[CURSOR_SPEED]) remove(f);
+            else write(f, value + "\n");
             return;
         }
         if (value != DEFAULTS[key]) {

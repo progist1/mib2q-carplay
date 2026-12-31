@@ -34,7 +34,7 @@ public final class CarplayBus {
     public static final int MAGIC = 0x43504842; /* "CPHB" */
     public static final int HEADER_SIZE = 16;
     public static final int MAX_PAYLOAD = 128 * 1024;
-    public static final int MAX_TYPES = 0x0120;
+    public static final int MAX_TYPES = 0x0128;
 
     /* flags */
     public static final int FLAG_STICKY = 0x01;
@@ -49,6 +49,8 @@ public final class CarplayBus {
     public static final int EVT_RGD_UPDATE = 0x0020;
     public static final int EVT_TEL_LISTS = 0x0040; /* sticky text: r.* recents, f.* favorites */
     public static final int EVT_TEL_COMM = 0x0041; /* sticky text: signal, registration, airplane, carrier */
+    public static final int EVT_PINCH_READY = 0x0042; /* sticky binary: [u32 BE token] */
+    public static final int EVT_CURSOR_READY = 0x0043; /* sticky binary: [u8 0=off 1=ready] */
 
     public static final int EVT_NAV_AUDIO = 0x004A; /* binary navigation output open/close */
     public static final int EVT_TEL_CALLS = 0x0042; /* wireless live call snapshot */
@@ -62,6 +64,8 @@ public final class CarplayBus {
     public static final int CMD_TEL =
             0x0117; /* [u8 action][u8 on]: 1 mute, 2 hold, 3 accept, 4 end, 5 swap; 6 [u8 service][AddressBookID] dial a favorite */
     public static final int CMD_ALT_HIDDEN = 0x0119; /* [u8 0=shown 1=hidden] phone map not on the cockpit */
+    public static final int CMD_PINCH_INPUT = 0x011C; /* binary: [u32 BE tok][u8 op][4*u16 LE] */
+    public static final int CMD_CURSOR_STATE = 0x011D; /* binary: [u8 flags][u16 LE x][u16 LE y][u8 alpha][4B rsvd=0] */
     public static final int CMD_VEHICLE =
             0x0118; /* LE [u8 ver=1][u8 valid][u16 speed cm/s][u8 gear][u16 range km][i16 temp 0.1C][u8 warn][u32 ms] */
 
@@ -121,6 +125,8 @@ public final class CarplayBus {
             0x011B; /* [level 0..3, center, bass, seat, match, peak, bose], legacy [level] */
     public static final int CMD_AUDIO_CFG = 0x011E; /* [u8 height_20][u8 height_51] */
     public static final int CMD_APPLINKS_REFRESH = 0x011F;
+    public static final int CMD_NAV_POS =
+            0x0120; /* LE 28 bytes: stock DSINavigation PosPosition for NMEA diag / opt-in GNSS override */
     /* Last payload of every sendStickyBinary() type, re-sent to each newly connected hook. */
     private final byte[][] stickyOutbound = new byte[MAX_TYPES][];
     private int connectionGeneration;
@@ -142,7 +148,6 @@ public final class CarplayBus {
         int g = dispatchGeneration;
         return g > 0 ? g : getConnectionGeneration();
     }
-
     private static final class PendingWrite {
         byte[] packet;
         int generation;
@@ -235,6 +240,23 @@ public final class CarplayBus {
             return sock != null;
         }
     }
+
+    public int getConnectionGeneration() {
+        synchronized (lock) {
+            return connectionGeneration;
+        }
+    }
+
+    /**
+     * Generation of the hook connection whose frame is being dispatched to the calling listener (the current connection
+     * outside a dispatch). The touch cursor ties its "ready" state to it.
+     */
+    public int getDispatchGeneration() {
+        int g = dispatchGeneration;
+        return g > 0 ? g : getConnectionGeneration();
+    }
+
+    private volatile int dispatchGeneration;
 
     /* ---- listeners ---- */
     public void on(final int type, final Listener l) {
@@ -336,6 +358,22 @@ public final class CarplayBus {
         putBE32(packet, 12, len);
         if (len > 0) System.arraycopy(payload, 0, packet, HEADER_SIZE, len);
         synchronized (writeLock) {
+            /* Touch cursor: a visible CMD_CURSOR_STATE replaces the one still queued behind
+             * it (latest wins), so stale positions never pile up behind socket I/O. A hide
+             * frame (flags bit 0 clear) and every other command are never overwritten. */
+            if (type == CMD_CURSOR_STATE && len >= 1 && (payload[0] & 0x01) != 0 && writeCount > 0) {
+                PendingWrite prev = writeQueue[(writeTail - 1 + WRITE_QUEUE_CAPACITY) % WRITE_QUEUE_CAPACITY];
+                if (prev != null
+                        && prev.type == CMD_CURSOR_STATE
+                        && prev.generation == generation
+                        && prev.packet.length > HEADER_SIZE
+                        && (prev.packet[HEADER_SIZE] & 0x01) != 0) {
+                    putBE32(packet, 4, txSeq++);
+                    prev.packet = packet;
+                    writeLock.notifyAll();
+                    return true;
+                }
+            }
             PendingWrite pending = new PendingWrite();
             putBE32(packet, 4, txSeq++);
             if (writeCount == WRITE_QUEUE_CAPACITY) {

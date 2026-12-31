@@ -51,6 +51,7 @@ public class BAPBridge {
 
     // Mode and timing share the settings worker's file format. Update only under the RouteGuidance monitor.
     private boolean followWhenFar, hideWhenFar, previewHidden, previewSeen;
+    private boolean clusterArrowEnabled = true;
     private int previewTiming;
     private static final int[] CITY_THRESHOLDS_M = {1500, 750, 350};
     private static final int[] HIGHWAY_THRESHOLDS_M = {3000, 2000, 1600};
@@ -66,6 +67,7 @@ public class BAPBridge {
         followWhenFar = mode == 1;
         hideWhenFar = mode == 2;
         previewTiming = settings.get(CarPlaySettings.PREVIEW_TIMING);
+        clusterArrowEnabled = settings.get(CarPlaySettings.CLUSTER_ARROW) != 0;
     }
 
     private static final int HIGHWAY_STEP_THRESHOLD_M = 2000;
@@ -105,12 +107,30 @@ public class BAPBridge {
      * waiting for another iOS RGI delta. */
     private long lastEtaSeconds = -1L;
     private long lastTimeRemainingSeconds = -1L;
+    private static volatile long publishedArrivalSeconds = -1L;
+    private static volatile long publishedRemainingSeconds = -1L;
+    private static volatile long publishedRemainingAtMs = -1L;
+
+    public static long getPublishedArrivalSeconds() {
+        return publishedArrivalSeconds;
+    }
+
+    public static long getPublishedRemainingSeconds() {
+        long rem = publishedRemainingSeconds;
+        long at = publishedRemainingAtMs;
+        if (rem < 0L || at < 0L) return -1L;
+        long elapsed = (System.currentTimeMillis() - at) / 1000L;
+        if (elapsed < 0L) elapsed = 0L;
+        rem -= elapsed;
+        return rem < 0L ? 0L : rem;
+    }
     private long lastTimeRemainingSampleSeconds = -1L;
     private int lastDistanceToDestinationM = -1;
 
     /* Approach mode drives bargraph/blink timing and icon choice: beyond the
      * prepare threshold the cluster shows FOLLOW_STREET, the real maneuver inside. */
     private boolean inApproachZone = false;
+    private boolean farFromManeuver = false;
     /* Track the primary maneuver's slot identity so we know when iOS
      * actually swapped the head of the list vs. just reordered/extended it.
      * mVer changes when the C hook reassigns a slot to a new iAP2 index. */
@@ -407,7 +427,7 @@ public class BAPBridge {
         /* BAP confirmed emitted → push same state to renderer so HUD bar
          * flips at the same moment as VC.  Derive renderer level/mode from
          * the BAP parameters directly — no shared mutable, no race. */
-        if (rendererClient != null && customRendererStarted && !rendererManeuverPending) {
+        if (rendererClient != null && customRendererStarted && clusterArrowEnabled && !rendererManeuverPending) {
             try {
                 int crLevel = bargraphOn ? (bargraph * 16) / 100 : 0;
                 if (crLevel > 16) crLevel = 16;
@@ -742,11 +762,15 @@ public class BAPBridge {
             bapSessionStarted = false;
             clearPositionScroll();
             inApproachZone = false;
+            farFromManeuver = false;
             latchedPositionText = "";
             routeTextPublished = false;
             infoPhase = 0;
             lastEtaSeconds = -1L;
             lastTimeRemainingSeconds = -1L;
+            publishedArrivalSeconds = -1L;
+            publishedRemainingSeconds = -1L;
+            publishedRemainingAtMs = -1L;
             lastTimeRemainingSampleSeconds = -1L;
             lastDistanceToDestinationM = -1;
             lastFirstManeuverIdx = -1;
@@ -914,6 +938,7 @@ public class BAPBridge {
              * black screen. BAP teardown happens in onShutdown() on real disconnect. */
             stopActionBlinkThread();
             inApproachZone = false;
+            farFromManeuver = false;
             latchedPositionText = "";
             routeTextPublished = false;
             infoPhase = 0;
@@ -1019,6 +1044,9 @@ public class BAPBridge {
             infoPhase = 0;
             lastEtaSeconds = -1L;
             lastTimeRemainingSeconds = -1L;
+            publishedArrivalSeconds = -1L;
+            publishedRemainingSeconds = -1L;
+            publishedRemainingAtMs = -1L;
             lastTimeRemainingSampleSeconds = -1L;
             lastDistanceToDestinationM = -1;
 
@@ -1163,6 +1191,7 @@ public class BAPBridge {
                 // resurrect the previous slot, version or route's distance.
                 clearDistanceToManeuverCache();
                 inApproachZone = false;
+                farFromManeuver = false;
                 lastFirstManeuverIdx = firstIdx;
                 lastFirstManeuverVer = currentFirstVer;
                 lastFirstRouteGeneration = s.routeGeneration;
@@ -1193,6 +1222,11 @@ public class BAPBridge {
             }
             previewSeen = true;
             boolean nowApproach = isArrival || (hasUsableDistance ? (distM <= prepareThreshold) : inApproachZone);
+            boolean nowFar = !nowApproach && hasUsableDistance && !isArrival;
+            if (nowFar != farFromManeuver) {
+                farFromManeuver = nowFar;
+                dirty |= RouteGuidance.State.DIRTY_MANEUVER_TEXT;
+            }
             /* Like Audi navigation, show "follow road" until the next maneuver enters
              * the prepare zone (1.5 km city / 3 km highway); the real icon replaces it
              * there (MMI "Guidance Maneuver Preview"). One presentation drives the HUD
@@ -1357,11 +1391,17 @@ public class BAPBridge {
                             | RouteGuidance.State.DIRTY_MANEUVER_LIST
                             | RouteGuidance.State.DIRTY_MANEUVER_ICON
                             | RouteGuidance.State.DIRTY_MANEUVER_COUNT;
-            if (infoPhase != 0) {
+            if (infoPhase != 0 || latchedPositionText.length() == 0) {
                 routeTextDirty |=
                         RouteGuidance.State.DIRTY_DIST_DEST
                                 | RouteGuidance.State.DIRTY_TIME_REMAINING
                                 | RouteGuidance.State.DIRTY_ETA;
+            }
+            if (farFromManeuver && infoPhase == 0 && normalizeRouteText(s.currentRoad).length() == 0) {
+                String stockStreet = GatedCombiService.getLastStockStreet();
+                if (stockStreet.length() > 0 && !stockStreet.equals(latchedPositionText)) {
+                    dirty |= RouteGuidance.State.DIRTY_MANEUVER_TEXT;
+                }
             }
             if (!routeTextPublished || (dirty & routeTextDirty) != 0) {
                 updateLatchedRouteText(s);
@@ -1449,27 +1489,32 @@ public class BAPBridge {
 
                 // Lanes have their own active event and visibility, just as
                 // HUD FctID 24. They never refresh or transition the maneuver.
-                if (lastCrLaneGuidance == null || (dirty & laneRecomputeMask) != 0) {
-                    LaneGuidanceSnapshot lanes = rendererLaneGuidance(s, laneGuidanceVisible(s));
+                boolean showVcLanes = clusterArrowEnabled && laneGuidanceVisible(s);
+                if (lastCrLaneGuidance == null || !clusterArrowEnabled || (dirty & laneRecomputeMask) != 0) {
+                    LaneGuidanceSnapshot lanes = rendererLaneGuidance(s, showVcLanes);
                     if (!lanes.same(lastCrLaneGuidance)) {
                         boolean ok = rendererClient.sendLaneGuidance(lanes);
                         lastCrLaneGuidance = ok ? lanes : null;
                         noteRendererSendResult(ok);
                     }
                 }
-                /* Check if rendered maneuver actually changed */
-                boolean iconChanged = false;
-                if ((dirty & crIconMask) != 0) {
-                    if (maneuver != ManeuverPresentation.NONE) {
-                        iconChanged = updateRendererIfChanged(s, bargraphDenominatorM, maneuver);
+                if (!clusterArrowEnabled) {
+                    sendRendererHidden();
+                } else {
+                    /* Check if rendered maneuver actually changed */
+                    boolean iconChanged = false;
+                    if ((dirty & crIconMask) != 0 || lastCrIcon == RendererMapper.ICON_NONE) {
+                        if (maneuver != ManeuverPresentation.NONE) {
+                            iconChanged = updateRendererIfChanged(s, bargraphDenominatorM, maneuver);
+                        }
                     }
-                }
-                /* Maneuver packets carry initial progress. Replays and distance
-                 * deltas reuse the exact last HUD phase after identity is accepted. */
-                if (maneuver != ManeuverPresentation.NONE
-                        && !iconChanged
-                        && (approachChanged || (dirty & (crIconMask | RouteGuidance.State.DIRTY_DIST_MAN)) != 0)) {
-                    updateRendererProgress(s, bargraphDenominatorM);
+                    /* Maneuver packets carry initial progress. Replays and distance
+                     * deltas reuse the exact last HUD phase after identity is accepted. */
+                    if (maneuver != ManeuverPresentation.NONE
+                            && !iconChanged
+                            && (approachChanged || (dirty & (crIconMask | RouteGuidance.State.DIRTY_DIST_MAN)) != 0)) {
+                        updateRendererProgress(s, bargraphDenominatorM);
+                    }
                 }
             }
 
@@ -1548,6 +1593,14 @@ public class BAPBridge {
 
         /* Preserve the full payload. Decorations are budgeted on EVERY fragment. */
         positionPrefix = positionSuffix = "";
+        if (farFromManeuver) {
+            String current = normalizeRouteText(s.currentRoad);
+            if (current.length() == 0) current = GatedCombiService.getLastStockStreet();
+            if (current.length() > 0) {
+                latchedPositionText = current;
+                return;
+            }
+        }
         if (signPost.length() > 0) {
             latchedPositionText = signPost;
             positionPrefix = ROUTE_SIGN_OPEN;
@@ -1568,7 +1621,18 @@ public class BAPBridge {
             text = latchedPositionText;
             before = positionPrefix;
             after = positionSuffix;
-        } else if (text.startsWith(ROUTE_TIME_PREFIX)) {
+        }
+        if (text.length() == 0 && infoPhase == 0) {
+            String stockStreet = GatedCombiService.getLastStockStreet();
+            if (stockStreet.length() > 0) {
+                text = stockStreet;
+            } else {
+                text = smallScreen ? buildShortSummary() : buildTripSummary();
+            }
+            before = "";
+            after = "";
+        }
+        if (text.startsWith(ROUTE_TIME_PREFIX)) {
             before = ROUTE_TIME_PREFIX;
             text = text.substring(before.length());
         }
@@ -1662,6 +1726,7 @@ public class BAPBridge {
         if (s == null) return;
         if ((dirty & RouteGuidance.State.DIRTY_ETA) != 0) {
             lastEtaSeconds = s.etaSeconds;
+            publishedArrivalSeconds = s.etaSeconds;
         }
         if ((dirty & RouteGuidance.State.DIRTY_TIME_REMAINING) != 0) {
             // Preserve source-sample age across retries, reconnect and info-mode
@@ -1670,6 +1735,8 @@ public class BAPBridge {
                 s.timeRemainingSampleSeconds = getUtcMillis() / 1000L;
             lastTimeRemainingSeconds = s.timeRemainingSeconds;
             lastTimeRemainingSampleSeconds = s.timeRemainingSampleSeconds;
+            publishedRemainingSeconds = s.timeRemainingSeconds;
+            publishedRemainingAtMs = System.currentTimeMillis();
         }
         if ((dirty & RouteGuidance.State.DIRTY_DIST_DEST) != 0) {
             lastDistanceToDestinationM = s.distDestM;
@@ -2199,10 +2266,12 @@ public class BAPBridge {
                 lastCrDrivingSide = -1;
                 lastCrVer = -1;
                 lastCrFollowStraight = false;
-                boolean sent = rendererClient.sendManeuver(RendererMapper.ICON_APPROACH, 0, 0, 0, null, 0, 0, 1);
+                int primeIcon = clusterArrowEnabled ? RendererMapper.ICON_APPROACH : RendererMapper.ICON_NONE;
+                boolean sent = rendererClient.sendManeuver(primeIcon, 0, 0, 0, null, 0, 0, 1);
                 noteRendererSendResult(sent);
                 rendererPrimed = sent;
                 primedConnectionGen = sent ? connectionGen : -1;
+                if (sent) lastCrIcon = primeIcon;
                 if (!sent) return false;
             }
             if (!rendererClient.isFrameReady()) return false;
@@ -2413,9 +2482,29 @@ public class BAPBridge {
         return ManeuverProgress.OFF;
     }
 
+    /** Keep displayable 98 transparent while keeping FRAME_READY and HUD BAP active. */
+    private synchronized void sendRendererHidden() {
+        if (rendererClient == null || !customRendererStarted) return;
+        if (lastCrIcon == RendererMapper.ICON_NONE) {
+            rendererManeuverPending = false;
+            return;
+        }
+        boolean sent = rendererClient.sendManeuver(RendererMapper.ICON_NONE, 0, 0, 0, null, 0, 0, 1);
+        noteRendererSendResult(sent);
+        if (sent) {
+            lastCrIcon = RendererMapper.ICON_NONE;
+            lastCrDirection = -99;
+            lastCrExitAngle = -9999;
+            lastCrDrivingSide = -1;
+            lastCrVer = -1;
+            lastCrFollowStraight = false;
+            rendererManeuverPending = false;
+        }
+    }
+
     /** Update progress without starting a maneuver transition. */
     private synchronized void updateRendererProgress(RouteGuidance.State s, int bargraphDenominatorM) {
-        if (rendererClient == null || !customRendererStarted || rendererManeuverPending) return;
+        if (rendererClient == null || !customRendererStarted || !clusterArrowEnabled || rendererManeuverPending) return;
         ManeuverProgress progress = rendererProgress(s, bargraphDenominatorM, false);
         if (progress != null)
             noteRendererSendResult(rendererClient.sendProgress(progress.level, progress.mode(), progress.state));
@@ -2549,6 +2638,9 @@ public class BAPBridge {
         boolean pendingSpace = false;
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
+            /* U+00AD SOFT HYPHEN is a line-break hint with no glyph of its own; the VC draws
+             * it as a visible mark (Google Maps puts it inside "Head\u00ading ..."). */
+            if (c == 0x00AD) continue;
             if (c < 0x20 || Character.isWhitespace(c)) {
                 pendingSpace = out.length() > 0;
             } else {

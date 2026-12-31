@@ -537,6 +537,7 @@ public class ClusterService implements NaviMoKoKDKConstants, PowerEventListener 
 
         this.combiBAPListener.setVehicleHeading(short1, short2);
         this.combiBAPListener.setInfoStateGPS(i);
+        com.luka.carplay.core.NavPositionFeed.onPosition(posposition);
     }
 
     public void updateSoPosPositionDescription(NavLocation navlocation) {

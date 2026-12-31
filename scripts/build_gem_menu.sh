@@ -26,6 +26,7 @@ logs|logs|Save logs to SD (+ verbose on)
 screen|Cluster_map
 altscreen_on|altscreen_on|Cluster video (AltScreen) ON
 altscreen_off|altscreen_off|Cluster video (AltScreen) OFF
+map_recenter|map_recenter|Try to fix map centering ON / OFF (toggle, test)
 cluster_maneuver|cluster_maneuver|Cluster map turn card ON / OFF (toggle, CarPlay, default ON)
 cluster_eta|cluster_eta|Cluster map ETA ON / OFF (toggle, CarPlay, default OFF)
 cluster_speed|cluster_speed|Cluster map speed limit ON / OFF (toggle, CarPlay, default OFF)
@@ -65,12 +66,20 @@ safearea_reset|safearea_reset|Reset SafeArea to built-in
 singleview|singleview|Small-map SafeAreas ON / OFF (3 ViewAreas)
 screen|CarPlay_diagnostics
 verbose|verbose|Verbose logging ON / OFF (toggle, survives reboot, default OFF)
+nav_gnss|nav_gnss|Use Audi nav GPS for CarPlay ON / OFF (toggle, test)
+touch_cursor|touch_cursor|Touchpad cursor ON / OFF (toggle, CarPlay, test)
+touch_cursor_speed|touch_cursor_speed|Touchpad cursor speed: normal / fast / very slow / slow
+touch_cursor_trail|touch_cursor_trail|Touchpad cursor light: forward / trail (toggle, test)
 reacquire|reacquire|Re-request cluster map (test app switching)
 omxprobe|omxprobe|HW decoder probe (OMX, logs only)
 lsd|lsd|Copy stock lsd.jxe to SD
 aa_extract|aa_extract|Copy SI, Android Auto and CarPlay files to SD + remove stuck Android Auto phone
 dab_check|dab_check|DAB cache fix (1/2) - check free space and review cleanup
 dab_clear|dab_clear|DAB cache fix (2/2) - DELETE cache, persistence, EPG and core files
+screen|HUD_Sign_Lab
+psd_web|psd_web|Web UI START / STOP (port 6032)
+psd_install|psd_install|Install / update HUD Sign Lab from SD (psd_lab/)
+psd_uninstall|psd_uninstall|Remove HUD Sign Lab (restore stock libPSDProbe.so)
 screen|CarPlay_installation
 install|install|Install / update CarPlay (release on SD)
 uninstall|uninstall|Uninstall CarPlay (restore stock)

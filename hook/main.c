@@ -28,6 +28,12 @@
 #if HOOK_AUDIO
 #include "audio/audio_hook.h"
 #endif
+#ifdef HOOK_CURSOR_OVERLAY
+#include "touch_cursor/cursor_overlay.h"
+#endif
+#ifdef HOOK_TOUCH_CURSOR
+#include "touch_cursor/pinch.h"
+#endif
 
 const hook_module_def_t* const hook_module_table[] = {
 #if HOOK_WIRELESS
@@ -49,6 +55,15 @@ const hook_module_def_t* const hook_module_table[] = {
      * amplifier (AUDIO_EXTERNAL_AMP=1 from carplay_startup.sh). */
     &audio_module_def,
     &upmix_level_module_def,
+#endif
+#ifdef HOOK_CURSOR_OVERLAY
+    /* MMI touchpad cursor ring (luka-dev): displayable 97, inert unless switched on in the GEM. */
+    &cursor_overlay_module,
+#endif
+#ifdef HOOK_TOUCH_CURSOR
+    /* Two-finger pan and pinch for the cursor (luka-dev): multitouch Eso_TouchScreen, wireless
+     * build only (AirPlay seams).  Inert unless switched on in the GEM. */
+    &cursor_pinch_module,
 #endif
 };
 

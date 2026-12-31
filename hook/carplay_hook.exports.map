@@ -53,6 +53,7 @@
         AudioSessionGetSupportedOutputFormats;
         AudioStreamPrepare;
         AudioStreamStop;
+        HIDDevicePostReport;
         _ZN3dio11CQNXSoundIFINS_16ObjectLockPolicyILNS_6CMutex10en_mutex_tE2ELNS_14en_lock_type_tE0EEEE14createMetadataEjjj;
         _ZN3dio11CQNXSoundIFINS_16ObjectLockPolicyILNS_6CMutex10en_mutex_tE2ELNS_14en_lock_type_tE0EEEE14createMetadataEjjjNS_15en_encryption_tENS_10en_codec_tE;
         _ZN3dio11CQNXSoundIFINS_18SingleThreadPolicyEE14createMetadataEjjj;

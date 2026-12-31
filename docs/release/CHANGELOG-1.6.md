@@ -71,6 +71,27 @@ See the [open issue review](ISSUE_REVIEW-1.6.md) for reproduction steps and rema
   setting *Console Keys Open CarPlay*, on by default (`/mnt/app/root/carplay_console_keys.off`
   switches it off). Outside CarPlay the keys work as standard.
 
+- **Touchpad cursor for CarPlay** (from luka-dev's mib2q-carplay-rgi `08502ad`). *Opt-in;
+  car-tested on one EU MU1329 unit (ring, knob click, two-finger pan, pinch, popup fix).* GEM *Touchpad cursor ON* turns the MMI touchpad into a pointer: a ring over the
+  CarPlay screen follows the finger, a knob press clicks under it, and two fingers pan
+  and pinch the map, so distant maneuvers can be looked at without the D-pad. Takes effect at the
+  next CarPlay connect; *Touchpad cursor speed* cycles normal, fast, very slow, slow. Both are
+  also in the MMI CarPlay settings (*Touchpad Cursor*, *Cursor Speed*; host-tested), writing
+  the same files. GEM *Touchpad cursor light: forward / trail* (test) turns the ring's light
+  peak from along the motion, as upstream draws it, to a trail behind it. The ring is a
+  QNX Screen window (displayable 97) between the HMI and the CarPlay video on the main screen;
+  pinch upgrades the stock `Eso_TouchScreen` HID to two contacts (wireless-capable hook build).
+  Until the ring is ready, and with the switch off, the touchpad stays the D-pad. The stock
+  touchpad widget is patched at build time only for known `base.jar` hashes (US MU1316, EU MU1329,
+  CN MU1003/MU1404); on any other firmware the cursor stays off. The installer also patches the unit's
+  `libdm_modMain.so` (luka-dev's alpha blend fix, two instructions found by signature; a library
+  that does not match stays stock), without which translucent popups (volume, climate) wash out
+  on the CarPlay screen. The stock library stays beside it as `.carplay-stock` and is copied to
+  the card (`carplay_backup/`, the card is remounted writable for it). Only a stock library on
+  the unit is patched and backed up, so after a firmware update the copies are refreshed from
+  the new library instead of being put over it; uninstall and the rescue card put it back. Takes effect after
+  the reboot.
+
 ## Changed
 
 - **CarPlay route text: a turn arrow instead of the circle before the next road.** The Virtual
@@ -138,6 +159,18 @@ See the [open issue review](ISSUE_REVIEW-1.6.md) for reproduction steps and rema
   session start. To go back to the phone map, long-press again. Deleting the file also works, but only from the next car
   start, because the choice is read once when the MMI starts.
 
+- **Experimental: try to fix an off-centre CarPlay cluster map.** *Car-tested on one car: centred the map at
+  each video start; a map that goes off-centre later (after editing the route on the phone) is
+  not covered.* On one car
+  the #68 change below did not centre the map (Yandex Navigator, Q5): only a VIEW press did,
+  and in the log all the phone got from it was `updateViewArea` to another view and back. GEM
+  **Try to fix map centering ON / OFF** (default OFF) sends that pair, 0.7 s apart, 1 s after
+  the cluster video appears. The cockpit's own view is not changed. A VIEW press or a video
+  stop cancels it. The marker is `/mnt/app/carplay_map_recenter`; `carplay_java.log` shows
+  `view bounce: ...` lines. The new button needs the GEM menu reinstalled.
+  luka-dev's alternative (mib2q-carplay-rgi `56ccb1c`: the classic SafeArea 2 px left of centre,
+  so its centre x differs from the wide one) was tried on the same car with the bounce off
+  (`classic safe=400x300@518,64` in the log) and did not centre the map.
 - **HW301 dongle images are release assets, no longer in the repository.** Every published
   release now carries the newest image, built by CI from that release's source:
   `hw301_v1180.tar` (the image to flash), `hw301_v1181.tar` (the same version with logging) and

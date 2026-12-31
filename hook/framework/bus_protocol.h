@@ -97,6 +97,10 @@
                                         /* battery (0-100, -1 unknown) and    */
                                         /* charging (0 off/1 charging/2 full, */
                                         /* -1 unknown) from PowerUpdate 0xAE01 */
+#define EVT_PINCH_READY  0x0042  /* sticky binary [u32 BE token]: touch */
+                                        /* cursor pinch transport ready        */
+#define EVT_CURSOR_READY 0x0043  /* sticky binary [u8 0=off 1=ready]:   */
+                                        /* touch cursor overlay composited     */
 
 /* ============================================================
  * Command types (Java -> Hook)
@@ -142,12 +146,27 @@
                                         /* Speed at most 10 Hz, slow fields on */
                                         /* change. Hook: $PASCD (0xFFFB) and   */
                                         /* VehicleStatusUpdate (0xA101).       */
+#define CMD_PINCH_INPUT    0x011C  /* binary [u32 BE token][u8 op]       */
+                                        /* [4 x u16 LE]: two-contact pinch     */
+#define CMD_CURSOR_STATE   0x011D  /* binary [u8 flags][u16 LE x][u16 LE  */
+                                        /* y][u8 alpha][4 bytes 0]: touch      */
+                                        /* cursor ring; flags b0 visible       */
 #define CMD_ALT_HIDDEN     0x0119  /* binary [u8 0=shown 1=hidden]: the    */
                                         /* cockpit does not show the phone's   */
                                         /* map (another VC tab, or the Audi    */
                                         /* map by long press). The AltScreen   */
                                         /* hook pauses stream 111 (stopUI)     */
                                         /* only with its opt-in marker.        */
+#define CMD_NAV_POS        0x0120  /* binary, Java->hook, little-endian:  */
+                                        /* [u8 ver=1][u8 flags b0 valid b1 cal */
+                                        /* b2 map b3 dig][u8 state][u8 sats]   */
+                                        /* [i32 lat_ticks][i32 lon_ticks]      */
+                                        /* [i32 height_m][u16 heading_deg]     */
+                                        /* [u16 speed_raw][u16 hdop_x100]      */
+                                        /* [u16 reliability][u32 java_ms] =    */
+                                        /* 28 bytes. Stock DSINavigation       */
+                                        /* PosPosition for NMEA diagnostics    */
+                                        /* and opt-in GNSS override.           */
 /* NOTE: dispatchable inbound types must be < MAX_TYPES in bus.c (grown to      */
 /* cover this 0x11x block).                                                     */
 

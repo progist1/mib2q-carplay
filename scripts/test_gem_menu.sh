@@ -34,7 +34,7 @@ awk '
         rows++
         total++
     }
-    END { if (pages != 11 || main_buttons != 2 || total != 44 || dab != 2 || park != 1 || !rows) exit 1 }
+    END { if (pages != 12 || main_buttons != 2 || total != 52 || dab != 2 || park != 1 || !rows) exit 1 }
 ' "$MOD/carplay_menu/mib2q-carplay.esd" || fail generator "GEM categories or actions"
 # QNX fs-dos cannot stat "."/".." inside FAT card folders: no recursive copy/find from the card.
 grep -nE '^[^#]*(cp -R|cp -r|find )' "$MOD/custom.sh" && { echo "FAIL: recursive copy from the card in menu_install"; exit 1; }
@@ -115,6 +115,39 @@ for sh in $shells; do
     cmp -s "$T/src/aa_cluster_hook.log" "$T/sd/carplay_logs/001/tmp/aa_cluster_hook.log" \
         || fail "$sh" "Android Auto audio probe log missing from SD"
     [ -f "$T/sd/carplay_logs/001-private/README.txt" ] || fail "$sh" "private log folder missing"
+    mkdir -p "$T/app"
+    # try to fix map centering: toggle on, off, on
+    rm -f "$T/app/carplay_map_recenter"
+    for want in on off on; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" map_recenter > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_map_recenter" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "map_recenter: want $want got $got rc=$rc"; }
+    done
+    mkdir -p "$T/app"
+    # touchpad cursor: toggle on, off, on
+    rm -f "$T/app/carplay_touch_cursor"
+    for want in on off on; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" touch_cursor > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_touch_cursor" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "touch_cursor: want $want got $got rc=$rc"; }
+    done
+    # cursor light direction: toggle trail on, off, on
+    rm -f "$T/app/carplay_touch_cursor_trail"
+    for want in on off on; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" touch_cursor_trail > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_touch_cursor_trail" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "touch_cursor_trail: want $want got $got rc=$rc"; }
+    done
+    # cursor speed: normal (no file) -> 3 fast -> 0 very slow -> 1 slow -> normal; junk -> fast
+    rm -f "$T/app/carplay_touch_cursor_speed"
+    for want in 3 0 1 none 3; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" touch_cursor_speed > "$T/out" 2>&1; rc=$?
+        got=none; [ -f "$T/app/carplay_touch_cursor_speed" ] && got=$(cat "$T/app/carplay_touch_cursor_speed")
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "touch_cursor_speed: want $want got $got rc=$rc"; }
+    done
+    echo junk > "$T/app/carplay_touch_cursor_speed"
+    CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" touch_cursor_speed > /dev/null 2>&1
+    [ "$(cat "$T/app/carplay_touch_cursor_speed")" = 3 ] || fail "$sh" "touch_cursor_speed: junk value"
     # status page: read-only, from fake /tmp and /mnt/app/root files
     rm -rf "$T/st"
     mkdir -p "$T/st/tmp" "$T/st/root/hooks"
@@ -226,6 +259,13 @@ for sh in $shells; do
         || { cat "$T/out"; fail "$sh" "status page default map rc=$rc"; }
     # 1.6: the 1.5 turn-card switch is gone (always on with route guidance, issue #56)
     [ ! -e "$G/scripts/carplay/aa_turncard.sh" ] || fail "$sh" "aa_turncard button still in the menu"
+    mkdir -p "$T/app"
+    rm -f "$T/app/carplay_nav_gnss"
+    for want in on off; do
+        CP_GEM_DIR=$G CP_APP=$T/app "$sh" "$R" nav_gnss > "$T/out" 2>&1; rc=$?
+        got=off; [ -e "$T/app/carplay_nav_gnss" ] && got=on
+        [ $rc -eq 0 ] && [ "$got" = "$want" ] || { cat "$T/out"; fail "$sh" "nav_gnss: want $want got $got rc=$rc"; }
+    done
     CP_GEM_DIR=$G "$sh" "$R" remove_menu > /dev/null 2>&1; rc=$?
     set -e
     [ $rc -eq 0 ] && [ ! -e "$G/mib2q-carplay.esd" ] && [ ! -d "$G/scripts/carplay" ] || fail "$sh" "remove_menu rc=$rc"

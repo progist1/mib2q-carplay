@@ -88,7 +88,10 @@ public final class CarPlaySettingsUi {
         "bass",
         "seat",
         "match",
-        "peak"
+        "peak",
+        "touch_cursor",
+        "cursor_speed",
+        "cluster_arrow"
     };
     /* text offsets: title=0, label/hint pairs=1..30 (keys 0..14), choice labels=31..43, then
      * the label/hint pairs of later keys; labelOffset() finds a key's label by name. */
@@ -221,7 +224,17 @@ public final class CarPlaySettingsUi {
         "aa_theme_night",
         "aa_theme_day",
         "aa_theme_mmi",
-        "aa_theme_auto"
+        "aa_theme_auto",
+        "touch_cursor",
+        "touch_cursor.hint",
+        "cursor_speed",
+        "cursor_speed.hint",
+        "very_slow",
+        "slow",
+        "normal",
+        "fast",
+        "cluster_arrow",
+        "cluster_arrow.hint"
     };
     private static final int[][] CHOICES = {
         null,
@@ -262,6 +275,9 @@ public final class CarPlaySettingsUi {
         {textOffset("trim_less"), textOffset("trim_flat"), textOffset("trim_more")},
         {textOffset("seat_all"), textOffset("seat_left"), textOffset("seat_right")},
         null,
+        null,
+        null,
+        {textOffset("very_slow"), textOffset("slow"), textOffset("normal"), textOffset("fast")},
         null
     };
     private static final Object pendingLock = new Object();
@@ -306,7 +322,8 @@ public final class CarPlaySettingsUi {
                     CarPlaySettings.GUIDANCE,
                     CarPlaySettings.CARDS,
                     CarPlaySettings.PREVIEW,
-                    CarPlaySettings.PREVIEW_TIMING
+                    CarPlaySettings.PREVIEW_TIMING,
+                    CarPlaySettings.CLUSTER_ARROW
                 }),
         new Category(
                 "wireless",
@@ -320,7 +337,9 @@ public final class CarPlaySettingsUi {
                     CarPlaySettings.NAV,
                     CarPlaySettings.MEDIA,
                     CarPlaySettings.TEL,
-                    CarPlaySettings.RADIO
+                    CarPlaySettings.RADIO,
+                    CarPlaySettings.TOUCH_CURSOR,
+                    CarPlaySettings.CURSOR_SPEED
                 }),
         new Category(
                 "audio",
@@ -439,6 +458,11 @@ public final class CarPlaySettingsUi {
     }
 
     private static volatile boolean consoleKeysEnabled = settings.get(CarPlaySettings.CONSOLE_KEYS) != 0;
+    private static volatile boolean clusterArrowEnabled = settings.get(CarPlaySettings.CLUSTER_ARROW) != 0;
+
+    public static boolean isClusterArrowEnabled() {
+        return clusterArrowEnabled;
+    }
     private static volatile int[] actions = readActions();
 
     private static int[] readActions() {
@@ -542,7 +566,13 @@ public final class CarPlaySettingsUi {
                     alwaysDark = value != 0;
                     CarPlayApp.refreshNightMode();
                 }
-                if (key == CarPlaySettings.PREVIEW || key == CarPlaySettings.PREVIEW_TIMING)
+                if (key == CarPlaySettings.CLUSTER_ARROW) {
+                    clusterArrowEnabled = value != 0;
+                    com.luka.carplay.cluster.ClusterLayerController.reapply();
+                }
+                if (key == CarPlaySettings.PREVIEW
+                        || key == CarPlaySettings.PREVIEW_TIMING
+                        || key == CarPlaySettings.CLUSTER_ARROW)
                     com.luka.carplay.rgd.RouteGuidance.onPreviewSettingsChanged();
                 if (WirelessSettings.isWirelessKey(key)) WirelessSettings.onSettingsChanged();
                 if (key == CarPlaySettings.CONSOLE_KEYS) {

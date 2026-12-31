@@ -340,6 +340,37 @@ case $ACT in
             echo "DONE. Verbose logging ON, also after a reboot. Press again to turn it off."
         fi
         ;;
+    nav_gnss)
+        # Opt-in GNSS override: rewrite wireless CarPlay NMEA GGA/RMC with stock
+        # DSINavigation PosPosition to resist GPS spoofing. Checked every 2 s live.
+        M=${CP_APP:-/mnt/app}/carplay_nav_gnss
+        mount -uw /mnt/app 2>/dev/null
+        if [ -e "$M" ]; then
+            remove_marker "$M"; sync
+            echo "DONE. Audi nav GPS override OFF (default: stock GNSS)."
+        else
+            : > "$M" || { echo "FAILED: cannot create $M"; exit 1; }
+            sync
+            echo "DONE. Audi nav GPS override ON (test). Press again to turn it off."
+        fi
+        echo "Applies within 2 s (no reboot needed)."
+        ;;
+    map_recenter)
+        # Experimental (issue #68): shortly after the CarPlay cluster map appears, the phone
+        # gets another ViewArea and then the visible one again, which is what a VIEW press does
+        # for it. A marker file; checked each time the map appears.
+        M=${CP_APP:-/mnt/app}/carplay_map_recenter
+        mount -uw /mnt/app 2>/dev/null
+        if [ -e "$M" ]; then
+            rm -f "$M"; sync
+            echo "DONE. Map centering fix OFF (default)."
+        else
+            : > "$M" || { echo "FAILED: cannot create $M"; exit 1; }
+            sync
+            echo "DONE. Map centering fix ON (experimental). Press again to turn it off."
+        fi
+        echo "Applies from the next time the map appears (reconnect the phone)."
+        ;;
     siri_short|aa_voice_short)
         if [ "$ACT" = aa_voice_short ]; then
             M=/mnt/app/root/aa_voice_short.on
@@ -359,6 +390,57 @@ case $ACT in
             sync
             echo "DONE. Short voice-key press: $assistant while $projection is connected."
         fi
+        ;;
+    touch_cursor)
+        # Experimental: the MMI touchpad moves a ring on the CarPlay screen; the knob press
+        # clicks under it, two fingers drag (pan a map), pinch zooms. Turning the knob hides
+        # it. Off by default (the touchpad is a D-pad). Read when the phone connects.
+        M=${CP_APP:-/mnt/app}/carplay_touch_cursor
+        mount -uw /mnt/app 2>/dev/null
+        if [ -e "$M" ]; then
+            rm -f "$M"; sync
+            echo "DONE. Touchpad cursor OFF (default): the touchpad is a D-pad."
+        else
+            : > "$M" || { echo "FAILED: cannot create $M"; exit 1; }
+            sync
+            echo "DONE. Touchpad cursor ON (experimental). Press again to turn it off."
+        fi
+        echo "Applies from the next CarPlay connection."
+        ;;
+    touch_cursor_trail)
+        # Test switch for the touchpad cursor ring: its light peak points back, away from the
+        # motion (a trail), or forward along it (default, as luka-dev draws it). Within a second.
+        M=${CP_APP:-/mnt/app}/carplay_touch_cursor_trail
+        mount -uw /mnt/app 2>/dev/null
+        if [ -e "$M" ]; then
+            rm -f "$M"; sync
+            echo "DONE. Cursor ring light: forward, along the motion (default)."
+        else
+            : > "$M" || { echo "FAILED: cannot create $M"; exit 1; }
+            sync
+            echo "DONE. Cursor ring light: back, a trail behind the motion."
+        fi
+        ;;
+    touch_cursor_speed)
+        # Cursor speed for the touchpad cursor: normal -> fast -> very slow -> slow -> normal.
+        # Read at every touch.
+        F=${CP_APP:-/mnt/app}/carplay_touch_cursor_speed
+        cur=
+        [ -f "$F" ] && cur=$(cat "$F" 2>/dev/null)
+        case $cur in
+            3) new=0; name="very slow" ;;
+            0) new=1; name="slow" ;;
+            1) new=; name="normal" ;;
+            *) new=3; name="fast" ;;
+        esac
+        mount -uw /mnt/app 2>/dev/null
+        if [ -n "$new" ]; then
+            echo "$new" > "$F" || { echo "FAILED: cannot write $F"; exit 1; }
+        else
+            rm -f "$F"
+        fi
+        sync
+        echo "DONE. Touchpad cursor speed: $name."
         ;;
     aa_main_dpi)
         cycle_dpi /mnt/app/root/aa_main.dpi 100 120 140 160 180 200
@@ -492,6 +574,79 @@ case $ACT in
         echo "DONE. Probe requested; altscreen_render runs it within ~1 s."
         echo "Then press 'Save logs to SD' and send altscreen_render.log."
         ;;
+    psd_web)
+        PSD_WEB_BIN=/mnt/app/root/hooks/psd_web
+        [ -x "$PSD_WEB_BIN" ] || PSD_WEB_BIN=/tmp/psd_web
+        if pidin -P psd_web 2>/dev/null | grep -q psd_web; then
+            slay psd_web yandex_ocr 2>/dev/null
+            rm -f /tmp/psd_web.pid
+            echo "DONE. HUD Sign Lab Web UI stopped."
+        elif [ -x "$PSD_WEB_BIN" ]; then
+            on -d "$PSD_WEB_BIN" 6032
+            echo "DONE. HUD Sign Lab Web UI started (port 6032)."
+            echo "Open http://10.173.189.1:6032 (port 6032 is open in pf)."
+        else
+            echo "FAILED: psd_web not installed. Run 'Install / update HUD Sign Lab from SD'."
+            exit 1
+        fi
+        ;;
+    psd_install)
+        psd_src=""
+        psd_lib=""
+        for c in $CARDS; do
+            if [ -f "$c/psd_lab/psd_web" ]; then
+                if [ -f "$c/psd_lab/libPSDProbe_v2.so" ]; then
+                    psd_src="$c/psd_lab"
+                    psd_lib="$c/psd_lab/libPSDProbe_v2.so"
+                    break
+                elif [ -f "$c/psd_lab/libPSDProbe_v1.so" ]; then
+                    psd_src="$c/psd_lab"
+                    psd_lib="$c/psd_lab/libPSDProbe_v1.so"
+                    break
+                fi
+            fi
+        done
+        [ -n "$psd_src" ] || { echo "FAILED: put libPSDProbe_v2.so and psd_web in <SD>/psd_lab/"; exit 1; }
+        mount -uw /mnt/app 2>/dev/null
+        mkdir -p /mnt/app/root/hooks || { echo "FAILED: cannot create /mnt/app/root/hooks"; exit 1; }
+        if [ -f /mnt/app/navigation/libPSDProbe.so ] && [ ! -f /mnt/app/navigation/libPSDProbe.so.stock ]; then
+            cp /mnt/app/navigation/libPSDProbe.so /mnt/app/navigation/libPSDProbe.so.stock \
+                || { echo "FAILED: cannot back up stock libPSDProbe.so"; exit 1; }
+        fi
+        slay psd_web yandex_ocr 2>/dev/null
+        rm -f /mnt/app/navigation/libPSDProbe.so /mnt/app/root/hooks/psd_web
+        cp "$psd_lib" /mnt/app/navigation/libPSDProbe.so \
+            || { echo "FAILED: cannot install libPSDProbe.so"; exit 1; }
+        cp "$psd_src/psd_web" /mnt/app/root/hooks/psd_web \
+            || { echo "FAILED: cannot install psd_web"; exit 1; }
+        chmod 755 /mnt/app/navigation/libPSDProbe.so /mnt/app/root/hooks/psd_web
+        for aux in yandex_ocr grab_crop psd_sweep20_v3.sh psd_sweep20_v2.sh psd_sweep20.sh; do
+            if [ -f "$psd_src/$aux" ]; then
+                rm -f "/mnt/app/root/hooks/$aux"
+                cp "$psd_src/$aux" "/mnt/app/root/hooks/$aux" \
+                    && chmod 755 "/mnt/app/root/hooks/$aux"
+            fi
+        done
+        sync
+        slay psd_web yandex_ocr 2>/dev/null
+        on -d /mnt/app/root/hooks/psd_web 6032
+        echo "DONE. HUD Sign Lab installed and Web UI started (port 6032)."
+        echo "Open http://10.173.189.1:6032 (reboot once if nav was not restarted)."
+        ;;
+    psd_uninstall)
+        slay psd_web yandex_ocr 2>/dev/null
+        rm -f /tmp/psd_web.pid /tmp/psd_cmd /tmp/psd_cmd.tmp
+        mount -uw /mnt/app 2>/dev/null
+        if [ -f /mnt/app/navigation/libPSDProbe.so.stock ]; then
+            rm -f /mnt/app/navigation/libPSDProbe.so
+            cp /mnt/app/navigation/libPSDProbe.so.stock /mnt/app/navigation/libPSDProbe.so \
+                || { echo "FAILED: cannot restore stock libPSDProbe.so"; exit 1; }
+            chmod 755 /mnt/app/navigation/libPSDProbe.so
+        fi
+        rm -f /mnt/app/root/hooks/psd_web /mnt/app/root/hooks/yandex_ocr /mnt/app/root/hooks/grab_crop /mnt/app/root/hooks/psd_sweep20_v3.sh /mnt/app/root/hooks/psd_sweep20_v2.sh /mnt/app/root/hooks/psd_sweep20.sh
+        sync
+        echo "DONE. HUD Sign Lab removed; stock libPSDProbe.so restored (takes effect after reboot)."
+        ;;
     uninstall|altscreen_on|altscreen_off|rgd_enable|rgd_disable|aa_cluster_on|aa_cluster_off|touchpad_dpad_on|touchpad_dpad_off)
         run_action "$ACT"
         ;;
@@ -507,7 +662,7 @@ case $ACT in
         echo "DONE. CarPlay-RGI menu removed; it disappears after the next reboot."
         ;;
     *)
-        echo "usage: run.sh install|uninstall|logs|lsd|aa_extract|dab_check|dab_clear|verbose|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|rgd_per_route|aa_cluster_on|aa_cluster_off|aa_main_dpi|aa_cluster_dpi|aa_daynight|aa_park_mlan0|aa_refocus|aa_upmix|aa_measure|aa_audio_probe|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|aa_voice_short|omxprobe|remove_menu"
+        echo "usage: run.sh install|uninstall|logs|lsd|aa_extract|dab_check|dab_clear|verbose|nav_gnss|status|altscreen_on|altscreen_off|rgd_enable|rgd_disable|rgd_per_route|map_recenter|aa_cluster_on|aa_cluster_off|aa_main_dpi|aa_cluster_dpi|aa_daynight|aa_park_mlan0|aa_refocus|aa_upmix|aa_measure|aa_audio_probe|pause_hidden|touchpad_dpad_on|touchpad_dpad_off|touch_cursor|touch_cursor_speed|touch_cursor_trail|grid|safearea|safearea_reset|singleview|cluster_maneuver|cluster_eta|cluster_speed|cluster_compass|cluster_wide_all|reacquire|hwdec|hwdelay|noasm|siri_short|aa_voice_short|omxprobe|psd_web|psd_install|psd_uninstall|remove_menu"
         exit 2
         ;;
 esac
