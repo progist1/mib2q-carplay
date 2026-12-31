@@ -241,23 +241,6 @@ public final class CarplayBus {
         }
     }
 
-    public int getConnectionGeneration() {
-        synchronized (lock) {
-            return connectionGeneration;
-        }
-    }
-
-    /**
-     * Generation of the hook connection whose frame is being dispatched to the calling listener (the current connection
-     * outside a dispatch). The touch cursor ties its "ready" state to it.
-     */
-    public int getDispatchGeneration() {
-        int g = dispatchGeneration;
-        return g > 0 ? g : getConnectionGeneration();
-    }
-
-    private volatile int dispatchGeneration;
-
     /* ---- listeners ---- */
     public void on(final int type, final Listener l) {
         if (type < 0 || type >= MAX_TYPES) return;
