@@ -270,7 +270,7 @@ int altr_gles_draw(altr_gles_t *g, const altr_frame_t *f) {
         long long now_mono = mono_ms();
         if (now_mono - g->card_poll_ms >= 250 || g->card_poll_ms == 0) {
             g->card_poll_ms = now_mono;
-            FILE *cf = fopen(VEHICLE_CARD_PATH, "r");
+            FILE *cf = vehicle_card_open();
             if (!cf) {
                 g->card_visible = 0;
                 g->card_last_raw[0] = '\0';

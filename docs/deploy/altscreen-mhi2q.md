@@ -223,6 +223,14 @@ no ETA after a reconnect or after another app had guided, until the ETA switch w
 Java still sends
 `CMD_ALT_RGI 0x0116` on route-guidance edges; `altscreen111_set_rgi` only logs it.
 
+**Yandex speed-limit preview.** `scripts/ocr_yandex_dashboard_limit.py` reads the badge from
+a saved centre-display Dashboard frame with the dock on the left. The cluster renderer draws
+the result to the right of centre on the CarPlay map. The optional
+`/tmp/carplay_yandex_limit_card` file uses vehicle-card format
+`5 <HU_wall_time_ms> 2 0 14 0 <km/h> 0 0 0 0 0 0 0 0 0 -9999999`.
+Publish each record atomically after OCR sees the badge. The rendered value expires
+after five seconds. The normal vehicle-data card takes priority if present.
+
 **View change animation.** `updateViewArea` carries `animationDurationMillis` 0 (car-tested). An
 earlier trace found the animation inert, but that was before `adjacentViewAreas` made the switch
 work at all, so it is worth one retest: `echo 300 > /mnt/app/root/mibr-carplay111-view.animation`

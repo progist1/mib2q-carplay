@@ -286,6 +286,12 @@ cc -std=gnu99 -O2 -Wall -Wextra -Werror -pedantic -Ialtscreen_render \
     tests/altscreen_view_test.c altscreen_render/view.c -lm -o "$OUT/altscreen_view"
 "$OUT/altscreen_view"
 
+printf '%-32s ' yandex_limit_card_test
+cc -std=gnu99 -O2 -Wall -Wextra -Werror -pedantic \
+    tests/yandex_limit_card_test.c -o "$OUT/yandex_limit_card"
+"$OUT/yandex_limit_card"
+echo PASS
+
 printf '%-32s ' altscreen_policy_test
 # Renderer session decisions: bounded hardware starts, yield stamp, hang-only persistence,
 # key-frame pacing, frozen picture on a new connection.

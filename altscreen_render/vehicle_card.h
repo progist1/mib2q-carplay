@@ -16,6 +16,7 @@
 #include "vehicle_card_font.h"
 
 #define VEHICLE_CARD_PATH "/tmp/carplay_vehicle_card"
+#define YANDEX_LIMIT_CARD_PATH "/tmp/carplay_yandex_limit_card"
 #define VEHICLE_CARD_RECT_PATH "/tmp/carplay_vehicle_card_rect"
 #define VEHICLE_CARD_RECT_SMALL_PATH "/tmp/carplay_vehicle_card_rect_small"
 #define VEHICLE_CARD_GBX_TEST_PATH "/tmp/carplay_gbx_test"
@@ -29,6 +30,8 @@
 #define VEHICLE_CARD_UNAVAILABLE (-9999999)
 #define VEHICLE_CARD_BOTTOM 378
 #define VEHICLE_CARD_MAX_ROWS 4
+#define YANDEX_LIMIT_BADGE_SIZE 56
+#define YANDEX_LIMIT_RISE 27
 
 /* Default KDK popup rectangle on the 1440x540 video canvas (videoDst=(0,26), popup=(1091,110) 210x153). */
 #define VEHICLE_CARD_KDK_X 1091
@@ -55,7 +58,8 @@ enum {
     CARD_LONG_CONSUMPTION = 10,
     CARD_SHORT_CONSUMPTION = 11,
     CARD_OIL_LEVEL = 12,
-    CARD_ETA_LEFT = 13
+    CARD_ETA_LEFT = 13,
+    CARD_YANDEX_LIMIT = 14
 };
 
 typedef struct {
@@ -89,8 +93,14 @@ typedef struct {
     int gbx_alert;
     int gbx_temp_c;
     int count;
+    int yandex_limit;
     vehicle_card_row_t rows[VEHICLE_CARD_MAX_ROWS];
 } vehicle_card_layout_t;
+
+static inline FILE *vehicle_card_open(void) {
+    FILE *file = fopen(VEHICLE_CARD_PATH, "r");
+    return file ? file : fopen(YANDEX_LIMIT_CARD_PATH, "r");
+}
 
 static int vehicle_card_fresh(const vehicle_card_t *card, long long now_ms) {
     return card->timestamp_ms >= 0 && card->timestamp_ms <= now_ms && now_ms - card->timestamp_ms <= 5000;
@@ -107,6 +117,8 @@ static int vehicle_card_valid_field(int field, int unit, int value) {
             return (unit == 0 || unit == 1) && (missing || (value >= 0 && value <= 9999999));
         case CARD_SPEED:
             return (unit == 0 || unit == 1) && (missing || (value >= 0 && value <= 999));
+        case CARD_YANDEX_LIMIT:
+            return unit == 0 && value >= 1 && value <= 199;
         case CARD_LONG_CONSUMPTION:
         case CARD_SHORT_CONSUMPTION:
             return unit >= 0 && unit <= 2 && (missing || (value >= 0 && value <= VEHICLE_CARD_MAX_CONSUMPTION_TENTHS));
@@ -166,7 +178,8 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
     }
     card.count = 0;
     for (int i = 0; i < VEHICLE_CARD_MAX_ROWS; i++) {
-        if (!vehicle_card_valid_field(card.fields[i], card.units[i], card.values[i])) {
+        if (!vehicle_card_valid_field(card.fields[i], card.units[i], card.values[i]) ||
+            (card.fields[i] == CARD_YANDEX_LIMIT && (i != 0 || card.position != 2))) {
             card.fields[i] = CARD_OFF;
             card.units[i] = 0;
             card.values[i] = 0;
@@ -174,7 +187,7 @@ static int vehicle_card_read(FILE *file, long long now_ms, vehicle_card_t *out) 
             card.count++;
         }
     }
-    if (card.count == 0) return 0;
+    if (card.count == 0 || (card.fields[0] == CARD_YANDEX_LIMIT && card.count != 1)) return 0;
     *out = card;
     return 1;
 }
@@ -356,6 +369,14 @@ static vehicle_card_layout_t vehicle_card_layout(const vehicle_card_t *card, int
     vehicle_card_layout_t layout;
     int content_width = 0;
     memset(&layout, 0, sizeof(layout));
+    if (card->count == 1 && card->position == 2 && card->fields[0] == CARD_YANDEX_LIMIT) {
+        layout.width = YANDEX_LIMIT_BADGE_SIZE;
+        layout.height = YANDEX_LIMIT_BADGE_SIZE;
+        layout.x = surface_w * 3 / 4 - layout.width / 2 - 10;
+        layout.y = VEHICLE_CARD_BOTTOM - YANDEX_LIMIT_RISE - layout.height;
+        layout.yandex_limit = card->values[0];
+        return layout;
+    }
     for (int i = 0; i < VEHICLE_CARD_MAX_ROWS; i++) {
         int field = card->fields[i];
         if (field == CARD_OFF) continue;
@@ -461,6 +482,26 @@ static void vehicle_card_draw_gbx_badge(unsigned char *pixels, const vehicle_car
 static void vehicle_card_raster(unsigned char *pixels, const vehicle_card_layout_t *layout) {
     int width = layout->width;
     int height = layout->height;
+    if (layout->yandex_limit > 0) {
+        int radius = width - 2;
+        int inner = radius - 14;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                int dx = 2 * x + 1 - width;
+                int dy = 2 * y + 1 - height;
+                int distance = dx * dx + dy * dy;
+                if (distance <= inner * inner)
+                    vehicle_card_color_pixel(pixels, layout, x, y, 255, 255, 255, 255);
+                else if (distance <= radius * radius)
+                    vehicle_card_color_pixel(pixels, layout, x, y, 235, 49, 34, 255);
+            }
+        }
+        char limit[16];
+        snprintf(limit, sizeof(limit), "%d", layout->yandex_limit);
+        int x = (width - vehicle_card_text_width(limit, VEHICLE_FONT_VALUE)) / 2;
+        vehicle_card_text(pixels, layout, x, height / 2 + 8, limit, VEHICLE_FONT_VALUE, 0);
+        return;
+    }
     int body_top = layout->header_pad;
     int body_h = height - body_top - (layout->sharp ? 4 : VEHICLE_CARD_PADDING);
     int slot_h = layout->count > 0 ? body_h / layout->count : body_h;

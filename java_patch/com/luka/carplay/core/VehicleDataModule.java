@@ -122,7 +122,11 @@ public final class VehicleDataModule implements Module {
                                     ATTR_BCTOTALCURRENTRANGE,
                                     ATTR_BCTOTALDISTANCE,
                                     ATTR_BCSHORTTERMAVERAGECONSUMPTION1,
-                                    ATTR_BCTANKLEVEL1
+                                    ATTR_BCTANKLEVEL1,
+                                    37, /* ATTR_HUDVIEWOPTIONS */
+                                    40, /* ATTR_HUDCONTENT */
+                                    110, /* ATTR_HUDPRESETS */
+                                    111 /* ATTR_HUDCOLLECTIVETOPICS */
                                 });
                 general =
                         new Binding(
@@ -553,6 +557,22 @@ public final class VehicleDataModule implements Module {
                     tankLiters = CARD_UNAVAILABLE;
                 }
             }
+        }
+
+        public void updateHUDViewOptions(org.dsi.ifc.carkombi.HUDViewOptions o, int valid) {
+            Log.i(TAG, "HUDPROBE viewOptions valid=" + valid + " " + o);
+        }
+
+        public void updateHUDContent(org.dsi.ifc.carkombi.HUDContent c, int valid) {
+            Log.i(TAG, "HUDPROBE content valid=" + valid + " " + c);
+        }
+
+        public void updateHUDPresets(int p, int i, int valid) {
+            Log.i(TAG, "HUDPROBE presets valid=" + valid + " p=" + p + " i=" + i);
+        }
+
+        public void updateHUDCollectiveTopics(org.dsi.ifc.carkombi.HUDCollectiveTopics t, int valid) {
+            Log.i(TAG, "HUDPROBE collectiveTopics valid=" + valid + " " + t);
         }
     }
 

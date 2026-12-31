@@ -230,7 +230,7 @@ static void draw_vehicle_card(altr_hwdec_t *d, screen_buffer_t dst, int out_w, i
     long long now_mono = (long long)mts.tv_sec * 1000LL + mts.tv_nsec / 1000000LL;
     if (last_poll_ms == 0 || now_mono - last_poll_ms >= 250) {
         last_poll_ms = now_mono;
-        FILE *cf = fopen(VEHICLE_CARD_PATH, "r");
+        FILE *cf = vehicle_card_open();
         if (!cf) {
             card_visible = 0;
             last_raw[0] = '\0';
