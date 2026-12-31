@@ -848,7 +848,7 @@ const HMI_WAIT_FALLBACK_MS: u64 = 35_000;
 #[cfg(any(test, all(target_os = "nto", not(feature = "native-api-lab"))))]
 const HMI_BT_SETTLE_MS: u64 = 3_000;
 #[cfg(any(test, all(target_os = "nto", not(feature = "native-api-lab"))))]
-const HMI_SETTINGS_SETTLE_MS: u64 = 2_000;
+const HMI_SETTINGS_SETTLE_MS: u64 = 5_000;
 #[cfg(any(test, all(target_os = "nto", not(feature = "native-api-lab"))))]
 const UPLINK_WAIT_NO_MODEM_FALLBACK_MS: u64 = 45_000;
 #[cfg(any(test, all(target_os = "nto", not(feature = "native-api-lab"))))]
@@ -859,7 +859,7 @@ const UPLINK_ECM1_POLL_INTERVAL_MS: u64 = 500;
 /// Cold-boot gate for QNX HMI readiness. Opens on whichever comes first:
 /// 1. `/tmp/startupFinishedFlag` (stock HMI startup complete),
 /// 2. Java `CarPlaySettingsServer` (`:19811`, started inside `TerminalModeBapCombi.init()`
-///    after `DSISmartphoneIntegration` registers) connected + `HMI_SETTINGS_SETTLE_MS` (2s)
+///    after `DSISmartphoneIntegration` registers) connected + `HMI_SETTINGS_SETTLE_MS` (5s)
 ///    so `DSIBluetooth` & `LastmodeAppReached` settle cleanly (~16-18s faster than waiting
 ///    for unrelated Nav/Speech/Gracenote subsystems to write `startupFinishedFlag`),
 /// 3. `HMI_WAIT_FALLBACK_MS` (35s) fail-open safety net, or
@@ -5277,7 +5277,7 @@ mod tests {
         assert!(fallback_gate.is_waiting(44_999));
         assert!(!fallback_gate.is_waiting(45_000));
 
-        // Java SettingsSrv (:19811) connected opens the gate after HMI_SETTINGS_SETTLE_MS (2s).
+        // Java SettingsSrv (:19811) connected opens the gate after HMI_SETTINGS_SETTLE_MS (5s).
         let mut settings_gate = gate_at(10_000);
         assert!(settings_gate.is_waiting_with(27_000, false));
         assert!(settings_gate.is_waiting_with(28_000, true));
