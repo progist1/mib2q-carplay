@@ -23,7 +23,7 @@ awk '
         rows++
         total++
     }
-    END { if (pages != 9 || total != 42 || !rows) exit 1 }
+    END { if (pages != 10 || total != 45 || !rows) exit 1 }
 ' "$MOD/carplay_menu/mib2q-carplay.esd" || fail generator "GEM categories or actions"
 # QNX fs-dos cannot stat "."/".." inside FAT card folders: no recursive copy/find from the card.
 grep -nE '^[^#]*(cp -R|cp -r|find )' "$MOD/custom.sh" && { echo "FAIL: recursive copy from the card in menu_install"; exit 1; }

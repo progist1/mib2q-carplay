@@ -67,6 +67,10 @@ reacquire|reacquire|Re-request cluster map (test app switching)
 omxprobe|omxprobe|HW decoder probe (OMX, logs only)
 lsd|lsd|Copy stock lsd.jxe to SD
 aa_extract|aa_extract|Copy SI, Android Auto and CarPlay files to SD + remove stuck Android Auto phone
+screen|HUD_Sign_Lab
+psd_web|psd_web|Web UI START / STOP (port 6032)
+psd_install|psd_install|Install / update HUD Sign Lab from SD (psd_lab/)
+psd_uninstall|psd_uninstall|Remove HUD Sign Lab (restore stock libPSDProbe.so)
 screen|CarPlay_installation
 install|install|Install / update CarPlay (release on SD)
 uninstall|uninstall|Uninstall CarPlay (restore stock)
